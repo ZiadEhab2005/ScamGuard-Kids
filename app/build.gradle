@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'org.scamguard.kids'
+    compileSdk 35
+    androidResources {
+        noCompress 'tflite'
+    }
+
+    defaultConfig {
+        applicationId 'org.scamguard.kids'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.google.ai.edge.litert:litert:2.2.0'
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+}
+
+// Keep ML Kit's split Kotlin runtime artifacts aligned with the Kotlin compiler plugin.
+configurations.configureEach {
+    resolutionStrategy.force(
+            'org.jetbrains.kotlin:kotlin-stdlib:2.2.21',
+            'org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.21',
+            'org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.21'
+    )
+}

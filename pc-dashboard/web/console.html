@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScamGuard Parent Console</title>
+<style>
+:root{--ink:#18312f;--muted:#637774;--teal:#087f75;--paper:#f3f7f6;--line:#dbe6e3;--red:#b84f3d;--amber:#b7791f;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{background:var(--teal);color:#fff;padding:14px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:19px;margin:0;flex:1}.dot{width:10px;height:10px;border-radius:50%;background:#9bb;display:inline-block;margin-right:6px}
+.dot.on{background:#7CFFB2}.st{font-size:13px;opacity:.95}
+nav{display:flex;gap:4px;padding:10px 12px 0;overflow:auto;background:#fff;border-bottom:1px solid var(--line)}
+nav button{border:0;background:none;padding:10px 14px;font:600 14px system-ui;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--teal);border-color:var(--teal)}nav .b{background:var(--red);color:#fff;border-radius:99px;padding:1px 7px;font-size:12px;margin-left:5px}
+main{max-width:980px;margin:auto;padding:16px}section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}.grow{flex:1;min-width:200px}
+h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:0}p{margin:4px 0;color:var(--muted)}
+.tag{display:inline-block;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;background:#e5efec;color:var(--teal)}
+.tag.GROOMING_SIGNAL,.tag.SENSITIVE_CONTENT,.tag.ADULT_WEBSITE{background:#f8e3df;color:var(--red)}
+.tag.HELP_REQUEST,.tag.SCAM_SIGNAL,.tag.WEB_THREAT,.tag.TRADING_SCAM{background:#fbefd5;color:var(--amber)}
+button.act{border:0;border-radius:10px;padding:9px 14px;font:700 14px system-ui;cursor:pointer;background:var(--teal);color:#fff}
+button.act.alt{background:#e5efec;color:var(--ink)}button.act.bad{background:var(--red)}button.act:disabled{opacity:.5}
+.thumb{width:120px;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;background:#142321;display:block}
+.stat{font-size:30px;font-weight:800}.bar{height:10px;background:#e5efec;border-radius:9px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--teal)}
+.bar.hot i{background:var(--red)}label{display:block;font-weight:600;margin:10px 0 4px}input[type=range]{width:100%}input[type=time],input[type=text]{padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.quote{background:#f3f7f6;border-left:4px solid var(--teal);padding:8px 10px;border-radius:6px;margin:6px 0;word-break:break-word}.quote.bad{border-color:var(--red)}
+.empty{color:var(--muted);text-align:center;padding:26px}.code{font:800 26px ui-monospace,monospace;letter-spacing:3px}
+#lightbox{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;z-index:9}#lightbox img{max-width:92vw;max-height:92vh;border-radius:10px}
+#liveimg{max-width:100%;max-height:70vh;display:block;margin:auto;border-radius:12px}.small{font-size:13px;color:var(--muted)}
+</style></head><body>
+<header><h1>ScamGuard · Parent Console</h1><span class="st"><span class="dot" id="dot"></span><span id="childState">Waiting for child phone</span></span></header>
+<nav id="tabs">
+<button data-t="alerts" class="on">Alerts<span class="b" id="bAlerts" hidden></span></button>
+<button data-t="approvals">Approvals<span class="b" id="bApprovals" hidden></span></button>
+<button data-t="controls">Screen time &amp; lock</button><button data-t="live">Live view</button><button data-t="link">Link devices</button></nav>
+<main>
+<section id="alerts" class="on"><div id="watchWarn" class="card" hidden style="border-color:#b84f3d;background:#fdeceb"><b>Screen check is off on the child phone.</b> Chats in games and other apps are not being watched until the child turns it on in ScamGuard (Android requires them to approve it).</div><div id="alertList"></div></section>
+<section id="approvals"><h2>Reply requests</h2><p class="small">Your child asked before replying to a message that was flagged. Nothing is sent from the child app until you approve.</p><div id="replyList"></div>
+<h2 style="margin-top:18px">More-time requests</h2><div id="timeList"></div></section>
+<section id="controls">
+<div class="card"><div class="row"><div class="grow"><h3>Today</h3><div class="stat"><span id="used">0</span> / <span id="limitTxt">120</span> min</div><div class="bar" id="bar"><i id="barFill"></i></div><p id="stateTxt"></p></div>
+<div class="grow"><h3>Phone status</h3><p id="lockTxt" class="stat" style="font-size:22px"></p><button class="act bad" id="lockBtn">Lock phone now</button> <button class="act alt" id="resetUse">Reset today's time</button></div></div></div>
+<div class="card"><h2>Child's age <span class="tag" id="bandTag"></span></h2><p>ScamGuard Kids is for ages 5–17. Age picks starting limits, bedtime and how strict word-blurring is (under 13 also blurs mild words).</p>
+<select id="age" style="padding:8px;border-radius:8px;border:1px solid var(--line);font:inherit"></select> <button class="act" id="applyAge">Apply recommended settings</button> <label style="display:inline-block;margin-left:10px"><input type="checkbox" id="blurWords"> Blur bad words on screen</label></div>
+<div class="card"><h2>Daily limit</h2><label for="limit">Allowed screen time: <b id="limitVal">120</b> min per day</label><input type="range" id="limit" min="0" max="480" step="15"><button class="act" id="saveLimit" style="margin-top:10px">Save limit</button></div>
+<div class="card"><h2>Bedtime</h2><label><input type="checkbox" id="bedOn"> Lock the phone during bedtime</label><div class="row" style="margin-top:8px"><div><label for="bedStart">From</label><input type="time" id="bedStart"></div><div><label for="bedEnd">Until</label><input type="time" id="bedEnd"></div></div><button class="act" id="saveBed" style="margin-top:10px">Save bedtime</button></div>
+<p class="small">The child phone shows a full-screen "screen time" cover and explains why. It can ask you for more time. Android apps that the child opens are covered by the lock, not closed.</p></section>
+<section id="live"><div class="card"><h2>Live screen (child-approved)</h2><p>Shown only while the child has tapped “Show screen on PC” and approved Android’s prompt. Frames are never saved.</p><img id="liveimg" alt="" hidden><p id="liveEmpty" class="empty">Not sharing right now.</p></div></section>
+<section id="link"><div class="card"><h2>Link a phone</h2><p>Codes work once for 10 minutes. In the child app: <b>Parent link → enter code</b>. In the parent app: <b>Pair</b>.</p><button class="act" id="newCodes">Create new codes</button>
+<div class="row" style="margin-top:12px"><div class="grow"><h3>Child phone code</h3><div class="code" id="cCode">—</div></div><div class="grow"><h3>Parent phone code</h3><div class="code" id="pCode">—</div></div></div>
+<p class="small" style="margin-top:12px">Connected child devices: <b id="devices">none</b>. Connect phones over USB, then run <code>adb reverse tcp:8766 tcp:8766</code>.</p></div></section>
+</main>
+<div id="lightbox"><img alt="Snapshot"></div>
+<script>
+const KEY="__CONSOLE_TOKEN__",H={"X-Parent-Key":KEY,"Content-Type":"application/json"};
+const $=id=>document.getElementById(id),LAB={PII:"Personal info",TRADING_SCAM:"Trade scam",SCAM_SIGNAL:"Scam",GROOMING_SIGNAL:"Unsafe chat",SENSITIVE_CONTENT:"Sensitive image",WEB_THREAT:"Dangerous website",ADULT_WEBSITE:"Adult website",HELP_REQUEST:"Asked for help"};
+const api=(m,p,b)=>fetch(p,{method:m,headers:H,body:b?JSON.stringify(b):undefined,cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject(r.status));
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const when=s=>{const d=new Date(s);return isNaN(d)?"":d.toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})};
+let ov=null,thumbs={},formDirty=false;
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#tabs button,main section").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.t).classList.add("on")});
+async function thumb(id,img){if(thumbs[id]){img.src=thumbs[id];return}const r=await fetch(`/api/parent/events/${id}/snapshot`,{headers:H});if(r.ok){thumbs[id]=URL.createObjectURL(await r.blob());img.src=thumbs[id]}}
+$("lightbox").onclick=()=>$("lightbox").style.display="none";
+function renderAlerts(){const box=$("alertList");box.replaceChildren();if(!ov.events.length){box.append(el("div","empty card","No alerts. When ScamGuard flags a message, website or picture on the child phone it appears here with a snapshot."));return}
+for(const e of ov.events){const c=el("div","card"),r=el("div","row");
+ if(e.hasSnapshot){const i=el("img","thumb");i.alt="Snapshot of flagged content";thumb(e.id,i);i.onclick=()=>{$("lightbox").firstElementChild.src=i.src;$("lightbox").style.display="flex"};r.append(i)}
+ const m=el("div","grow"),t=el("h3","",LAB[e.category]||e.category);const g=el("span","tag "+e.category,e.kind==="web"?"website":e.kind==="image"?"picture":"message");g.style.marginLeft="8px";t.append(g);
+ m.append(t,el("p","",e.reason),el("div","quote"+(/GROOM|SENSITIVE|ADULT/.test(e.category)?" bad":""),e.excerpt||"(no detail)"),el("p","small",`${when(e.time)} · ${e.device}${e.source?" · "+e.source:""}${e.blurred?" · picture blurred on the phone before sending":""}`));
+ r.append(m);if(!e.ack){const b=el("button","act alt","Mark as seen");b.onclick=()=>api("POST",`/api/parent/events/${e.id}/ack`,{}).then(poll);r.append(b)}c.append(r);box.append(c)}}
+function decideRow(item,kind){const c=el("div","card");
+ if(kind==="reply"){c.append(el("h3","","Draft reply to a flagged message"),el("span","tag "+item.category,LAB[item.category]||item.category),item.incoming?el("div","quote","They received: "+item.incoming):el("span"),el("div","quote","They want to send: "+item.draft))}
+ else c.append(el("h3","",`Asks for ${item.minutes} more minutes`),item.note?el("div","quote",item.note):el("span"));
+ c.append(el("p","small",when(item.time)+" · "+item.device));
+ if(item.status==="pending"){const note=el("input");note.type="text";note.placeholder="Optional message to your child";note.style.cssText="width:100%;margin:6px 0";if(kind==="reply")c.append(note);
+  const a=el("button","act","Approve"),d=el("button","act bad","Don’t allow");d.style.marginLeft="8px";
+  const send=v=>api("POST",`/api/parent/${kind==="reply"?"replies":"time-requests"}/${item.id}`,{decision:v,note:note.value}).then(poll).catch(poll);a.onclick=()=>send("approved");d.onclick=()=>send("denied");c.append(a,d)}
+ else c.append(el("span","tag",item.status==="approved"?"Approved":item.status==="denied"?"Not allowed":"Expired (not sent)"));return c}
+function renderApprovals(){const r=$("replyList"),t=$("timeList");if(r.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
+ r.replaceChildren(...(ov.replies.length?ov.replies.map(x=>decideRow(x,"reply")):[el("div","empty card","No reply requests.")]));
+ t.replaceChildren(...(ov.timeRequests.length?ov.timeRequests.map(x=>decideRow(x,"time")):[el("div","empty card","No requests.")]))}
+function renderControls(){const p=ov.policy,s=ov.state,lim=p.dailyLimitMin+p.bonusMin;$("used").textContent=ov.usedMin;$("limitTxt").textContent=lim;
+ const pct=lim?Math.min(100,ov.usedMin/lim*100):100;$("barFill").style.width=pct+"%";$("bar").className="bar"+(pct>=90?" hot":"");
+ $("stateTxt").textContent=p.bonusMin?`Includes ${p.bonusMin} bonus minutes today. `+s.remainingMin+" min left.":s.remainingMin+" min left today.";
+ $("lockTxt").textContent=s.locked?({parent:"Locked by you",bedtime:"Bedtime lock",limit:"Limit reached"}[s.reason]||"Locked"):"Unlocked";
+ $("lockBtn").textContent=p.locked?"Unlock phone":"Lock phone now";$("lockBtn").className="act "+(p.locked?"":"bad");
+ if(document.activeElement!==$("age"))$("age").value=p.childAge;$("blurWords").checked=p.blurBadWords;$("bandTag").textContent=p.childAge<=8?"young":p.childAge<=12?"child":"teen";
+ if(!formDirty){$("limit").value=p.dailyLimitMin;$("limitVal").textContent=p.dailyLimitMin;$("bedOn").checked=p.bedtimeEnabled;$("bedStart").value=p.bedStart;$("bedEnd").value=p.bedEnd}}
+for(let a=5;a<=17;a++){const o=document.createElement("option");o.value=a;o.textContent=a+" years";$("age").append(o)}
+$("age").onchange=()=>api("POST","/api/parent/policy",{childAge:+$("age").value}).then(poll);
+$("applyAge").onclick=()=>api("POST","/api/parent/policy",{childAge:+$("age").value,applyAgeDefaults:true}).then(()=>{formDirty=false;poll()});
+$("blurWords").onchange=()=>api("POST","/api/parent/policy",{blurBadWords:$("blurWords").checked}).then(poll);
+$("limit").oninput=()=>{formDirty=true;$("limitVal").textContent=$("limit").value};$("bedOn").onchange=$("bedStart").onchange=$("bedEnd").onchange=()=>formDirty=true;
+$("saveLimit").onclick=()=>api("POST","/api/parent/policy",{dailyLimitMin:+$("limit").value}).then(()=>{formDirty=false;poll()});
+$("saveBed").onclick=()=>api("POST","/api/parent/policy",{bedtimeEnabled:$("bedOn").checked,bedStart:$("bedStart").value,bedEnd:$("bedEnd").value}).then(()=>{formDirty=false;poll()});
+$("lockBtn").onclick=()=>api("POST","/api/parent/policy",{locked:!ov.policy.locked,lockReason:"Locked by a parent"}).then(poll);
+$("resetUse").onclick=()=>api("POST","/api/parent/usage-reset",{}).then(poll);
+$("newCodes").onclick=()=>api("POST","/api/parent/codes",{}).then(c=>{$("cCode").textContent=c.childCode;$("pCode").textContent=c.parentCode});
+function badge(id,n){$(id).hidden=!n;$(id).textContent=n}
+async function poll(){try{ov=await api("GET","/api/parent/overview")}catch(_){$("childState").textContent="Hub unavailable";$("dot").className="dot";return}
+ $("dot").className="dot"+(ov.child.online?" on":"");$("childState").textContent=ov.child.online?"Child phone online":ov.child.devices.length?"Child phone offline":"No child phone linked";
+ $("watchWarn").hidden=!(ov.child.online&&ov.child.watching===false);$("devices").textContent=ov.child.devices.join(", ")||"none";badge("bAlerts",ov.counts.unread);badge("bApprovals",ov.counts.pendingReplies+ov.counts.pendingTime);
+ renderAlerts();renderApprovals();renderControls();document.title=(ov.counts.pendingReplies?"(!) ":"")+"ScamGuard Parent Console"}
+let streamOn=false,streamAt=0;async function live(){try{const r=await fetch("/api/status",{headers:H,cache:"no-store"});const j=await r.json();
+ if(j.live){if(streamOn&&$("liveimg").naturalWidth===0&&Date.now()-streamAt>4000)streamOn=false;if(!streamOn){streamOn=true;streamAt=Date.now();$("liveimg").src=`/api/parent/stream/${KEY}?t=${Date.now()}`}$("liveimg").hidden=false;$("liveEmpty").hidden=true}
+ else{streamOn=false;$("liveimg").removeAttribute("src");$("liveimg").hidden=true;$("liveEmpty").hidden=false}}catch(_){}}
+poll();setInterval(poll,1500);setInterval(()=>{if($("live").classList.contains("on"))live()},700);
+</script></body></html>

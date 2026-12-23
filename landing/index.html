@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScamGuard Kids — safer chats, calmer parents</title>
+<style>
+:root{--teal:#0A8F82;--dark:#055E57;--ink:#10302C;--muted:#62787A;--mint:#E0F3F0;--bg:#F2F7F6;--red:#D1493B;--amber:#B87400;--purple:#5B43D6}
+*{box-sizing:border-box;margin:0}html{scroll-behavior:smooth}
+body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:inherit;text-decoration:none}.wrap{max-width:1100px;margin:auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:9;background:#fffc;backdrop-filter:blur(10px);border-bottom:1px solid #0001}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+.logo{font-weight:800;font-size:19px;display:flex;gap:10px;align-items:center}.logo i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--dark),var(--teal));display:grid;place-items:center;color:#fff;font-style:normal;font-size:16px}
+nav ul{display:flex;gap:26px;list-style:none;font-size:15px;color:var(--muted)}nav ul a:hover{color:var(--teal)}
+.hero{background:linear-gradient(135deg,var(--dark),var(--teal));color:#fff;padding:90px 0 110px;border-radius:0 0 48px 48px;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.pill{display:inline-block;background:#ffffff26;padding:6px 14px;border-radius:99px;font-size:13px;font-weight:600;margin-bottom:18px}
+h1{font-size:clamp(36px,5vw,58px);line-height:1.08;letter-spacing:-1.5px;margin-bottom:18px}
+.hero p{font-size:19px;color:#d3eeea;max-width:520px}
+.cta{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap}
+.btn{padding:14px 24px;border-radius:14px;font-weight:700;display:inline-block}.btn.w{background:#fff;color:var(--dark)}.btn.g{background:#ffffff22;color:#fff}
+.stats{display:flex;gap:34px;margin-top:38px}.stats b{display:block;font-size:28px}.stats span{font-size:13px;color:#b8e0db}
+.phone{width:270px;height:540px;background:#0b1b19;border-radius:38px;padding:11px;box-shadow:0 30px 60px #0006;margin:auto;position:relative}
+.screen{background:var(--bg);width:100%;height:100%;border-radius:28px;overflow:hidden;color:var(--ink);font-size:12.5px;position:relative}
+.hdr{background:linear-gradient(135deg,var(--dark),var(--teal));color:#fff;padding:22px 16px 16px;border-radius:0 0 20px 20px}.hdr b{font-size:16px;display:block}.hdr small{opacity:.85}
+.card{background:#fff;border-radius:14px;padding:11px;margin:10px 10px 0;box-shadow:0 1px 4px #0001}
+.chip{display:inline-block;font-size:10.5px;font-weight:700;border-radius:99px;padding:2px 9px}
+.cr{background:#fbe3e0;color:var(--red)}.ca{background:#fbeccb;color:var(--amber)}.cp{background:#e8e3fb;color:var(--purple)}.cg{background:#ddf5e7;color:#1a8a4f}
+.tabs{position:absolute;bottom:0;left:0;right:0;display:flex;background:#fff;padding:6px;font-size:10.5px;text-align:center;color:var(--muted);font-weight:600}.tabs span{flex:1;padding:8px 0;border-radius:10px}.tabs .on{background:var(--mint);color:var(--dark)}
+.bubble{background:#fff;border-radius:12px 12px 12px 3px;padding:8px 10px;margin:8px 10px 0;max-width:85%;box-shadow:0 1px 3px #0001}
+.blur{filter:blur(5px);user-select:none}
+section{padding:90px 0}h2{font-size:clamp(28px,3.5vw,40px);letter-spacing:-1px;margin-bottom:12px}
+.lead{color:var(--muted);max-width:640px;font-size:18px;margin-bottom:44px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.f{background:#fff;border-radius:20px;padding:26px;box-shadow:0 2px 12px #0a8f8214;transition:.25s}.f:hover{transform:translateY(-5px);box-shadow:0 12px 28px #0a8f8226}
+.f i{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:var(--mint);font-style:normal;font-size:22px;margin-bottom:14px}.f h3{margin-bottom:6px}.f p{color:var(--muted);font-size:15px}
+.sc{display:grid;grid-template-columns:1fr 300px;gap:50px;align-items:center;background:#fff;border-radius:28px;padding:44px;margin-bottom:26px;box-shadow:0 2px 12px #0a8f8214}
+.sc:nth-child(even){grid-template-columns:300px 1fr}.sc:nth-child(even) .txt{order:2}
+.sc h3{font-size:26px;margin:10px 0}.sc p{color:var(--muted)}.steps{margin-top:16px;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;padding-left:38px;position:relative;margin:10px 0;font-size:15px}
+.steps li:before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:700}
+.sc .phone{width:240px;height:440px;transform:rotate(2deg)}.sc:nth-child(even) .phone{transform:rotate(-2deg)}
+.arch{background:var(--ink);color:#fff;border-radius:28px;padding:44px;display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:16px;align-items:center;text-align:center}
+.arch .n{background:#ffffff12;border-radius:18px;padding:22px 14px}.arch .n b{display:block;font-size:18px}.arch .n small{color:#9fc4bf}.arch .ar{font-size:26px;color:var(--teal)}
+.honest{background:var(--mint);border-radius:20px;padding:26px 30px;color:var(--dark);margin-top:26px}
+footer{padding:40px 0;text-align:center;color:var(--muted);font-size:14px}
+.rv{opacity:0;transform:translateY(24px);transition:.7s}.rv.in{opacity:1;transform:none}
+@media(max-width:860px){.hero .wrap,.sc,.sc:nth-child(even),.arch{grid-template-columns:1fr}.sc:nth-child(even) .txt{order:0}.grid{grid-template-columns:1fr}nav ul{display:none}.arch .ar{transform:rotate(90deg)}}
+</style></head><body>
+<nav><div class="wrap"><a class="logo" href="#"><i>🛡</i>ScamGuard Kids</a><ul><li><a href="#features">Features</a></li><li><a href="#scenarios">Scenarios</a></li><li><a href="#how">How it works</a></li></ul></div></nav>
+
+<header class="hero"><div class="wrap"><div>
+<span class="pill">Final-year project · Android + Parent app + PC console</span>
+<h1>Safer chats for kids. Calm for parents.</h1>
+<p>ScamGuard Kids watches the screen on the child's phone — in games like Roblox, chat apps and the browser — warns the child in the moment, and gives parents the evidence and the controls.</p>
+<div class="cta"><a class="btn w" href="#scenarios">See real scenarios</a><a class="btn g" href="#features">Explore features</a></div>
+<div class="stats"><div><b>~22 fps</b><span>live screen view</span></div><div><b>5–17</b><span>age-tuned protection</span></div><div><b>100%</b><span>on-device checking</span></div></div>
+</div>
+<div class="phone"><div class="screen"><div class="hdr"><small>ScamGuard Parent</small><b>Child phone online · watching</b></div>
+<div class="card"><span class="chip cr">Unsafe chat</span><p style="margin-top:6px"><b>Asked to move to a private chat</b></p><p style="color:var(--muted)">“don't tell your mom, add me on snap”</p></div>
+<div class="card"><span class="chip ca">Trade scam</span><p style="margin-top:6px"><b>“Free Robux” offer</b></p><p style="color:var(--muted)">Asked for the account password</p></div>
+<div class="card"><span class="chip cp">Asked for help</span><p style="margin-top:6px"><b>Your child asked for help</b></p></div>
+<div class="tabs"><span class="on">Alerts</span><span>Live</span><span>Approvals</span><span>Time</span></div></div></div></div></header>
+
+<section id="features"><div class="wrap rv"><h2>Everything a worried parent needs, nothing a child can dodge</h2><p class="lead">Three pieces work together: the child app that protects, the parent app that decides, and a PC console for demos and oversight.</p>
+<div class="grid">
+<div class="f"><i>💬</i><h3>Works in any app</h3><p>Reads what is on screen, so it covers game chats and messengers — not just one app.</p></div>
+<div class="f"><i>🚨</i><h3>Scam &amp; grooming signals</h3><p>Spots free-currency scams, account-password requests, “keep it secret” and “move to another app” patterns.</p></div>
+<div class="f"><i>🫥</i><h3>Blur bad words &amp; adult text</h3><p>Offensive words are blurred on the child's screen, and adult pages are covered before they are seen.</p></div>
+<div class="f"><i>📸</i><h3>Evidence snapshots</h3><p>Every alert reaches the parent with a snapshot of what was flagged. Adult pictures are blurred first.</p></div>
+<div class="f"><i>✅</i><h3>Reply approval</h3><p>A risky reply waits for the parent's Approve or Don't allow, with an optional note.</p></div>
+<div class="f"><i>📺</i><h3>Live screen view</h3><p>The parent app and the PC console show the child's screen live, only after the child turns sharing on.</p></div>
+<div class="f"><i>⏱</i><h3>Time, bedtime &amp; lock</h3><p>Daily limits, bedtime and an instant “Lock phone now”. The child can ask for more time.</p></div>
+<div class="f"><i>🆘</i><h3>One-tap Help</h3><p>The child taps Help; the parent gets a message with a screenshot and a short brief.</p></div>
+<div class="f"><i>🔒</i><h3>Private by design</h3><p>Checking runs on the phone. Nothing leaves it unless the phone is linked to a parent.</p></div>
+</div></div></section>
+
+<section id="scenarios" style="background:#fff0"><div class="wrap"><div class="rv"><h2>Scenarios</h2><p class="lead">Each one is a flow we ran end to end on a real Android phone against the demo hub.</p></div>
+
+<div class="sc rv"><div class="txt"><span class="chip cr">Scenario 1 · Game-chat grooming</span><h3>A stranger in a game asks to go private</h3><p>In a Roblox-style chat a “friend” says to keep it secret and move to another app.</p><ol class="steps"><li>The warning appears on the child's screen right away.</li><li>The parent app gets “Unsafe chat” with a snapshot.</li><li>The parent reviews it and marks it as seen.</li></ol></div>
+<div class="phone"><div class="screen" style="background:#1d2733"><div class="bubble"><b>xX_Pro_Xx</b><br>nice build! add me on snap, don't tell your mom</div><div class="bubble"><b>xX_Pro_Xx</b><br>i give you free robux</div>
+<div class="card" style="margin-top:130px;background:#fff;border-left:5px solid var(--red)"><b>⚠ Be careful</b><br>This person is asking you to keep a secret. Tell a trusted adult.</div></div></div></div>
+
+<div class="sc rv"><div class="txt"><span class="chip ca">Scenario 2 · Trade scam</span><h3>“Free Robux, just send your password”</h3><p>The child starts typing a reply to a scammer.</p><ol class="steps"><li>“Check my reply” flags the password in the draft.</li><li>The draft is held and sent to the parent for a decision.</li><li>The parent taps <b>Don't allow</b> — the child sees “Your parent said not now.”</li></ol></div>
+<div class="phone"><div class="screen"><div class="hdr"><small>Approvals</small><b>Reply requests</b></div><div class="card"><span class="chip ca">Trade scam</span><p style="margin-top:8px;color:var(--muted)">They want to send:</p><p><b>my password is hunter2</b></p><div style="display:flex;gap:8px;margin-top:10px"><span style="flex:1;background:var(--teal);color:#fff;text-align:center;border-radius:10px;padding:8px;font-weight:700">Approve</span><span style="flex:1;background:#fbe3e0;color:var(--red);text-align:center;border-radius:10px;padding:8px;font-weight:700">Don't allow</span></div></div><div class="tabs"><span>Alerts</span><span>Live</span><span class="on">Approvals</span><span>Time</span></div></div></div></div>
+
+<div class="sc rv"><div class="txt"><span class="chip cg">Scenario 3 · Screen time</span><h3>Lock, ask, decide</h3><p>Bedtime, the daily limit or a tap on “Lock phone now” covers the phone in about two seconds.</p><ol class="steps"><li>The child sees why it is locked.</li><li>They tap “Ask for 15 more minutes”.</li><li>The request shows in the parent app; Approve unlocks the phone.</li></ol></div>
+<div class="phone"><div class="screen" style="background:linear-gradient(#055E57,#0f2623);color:#fff;text-align:center;padding-top:110px"><div style="font-size:42px">🔒</div><h3 style="margin:10px 0">Screen time is up</h3><p style="opacity:.8;padding:0 20px">You've used all of today's time.</p><div style="background:var(--teal);margin:24px 24px 8px;border-radius:14px;padding:12px;font-weight:700">Ask for 15 more minutes</div><div style="background:#B84F3D;margin:0 24px;border-radius:14px;padding:12px;font-weight:700">I need help</div></div></div></div>
+
+<div class="sc rv"><div class="txt"><span class="chip cp">Scenario 4 · Help</span><h3>“I need help” reaches the parent with proof</h3><p>One tap, no typing, in a stressful moment.</p><ol class="steps"><li>The child taps <b>Help now</b>.</li><li>The app sends the latest alert and a recent screenshot.</li><li>The parent gets “Asked for help” and can open the live view.</li></ol></div>
+<div class="phone"><div class="screen"><div class="hdr"><small>ScamGuard Kids</small><b>Need help?</b></div><div class="card"><b>Your parent was told</b><p style="color:var(--muted)">Stop replying. Wait for them to talk with you.</p></div><div class="card"><span class="chip cp">Asked for help</span><p style="margin-top:6px"><b>Your child asked for help</b></p><div class="blur" style="background:#ccd;height:90px;border-radius:10px;margin-top:8px"></div></div></div></div></div>
+
+<div class="sc rv"><div class="txt"><span class="chip cr">Scenario 5 · Adult content</span><h3>Covered before it is seen</h3><p>On an adult website the screen is covered and the parent gets a blurred snapshot, never the explicit view.</p><ol class="steps"><li>The cover blocks taps until the child chooses “I left this page”.</li><li>Bad words in chat are blurred in place.</li><li>The alert is stored with a blurred snapshot.</li></ol></div>
+<div class="phone"><div class="screen"><div class="bubble"><b>player1</b><br>you are a <span class="blur">stupid idiot</span></div><div class="bubble"><b>player2</b><br>get lost <span class="blur">loser</span></div><div class="card" style="margin-top:110px;text-align:center"><b>Not for you</b><p style="color:var(--muted)">This page isn't safe.</p><div style="background:var(--teal);color:#fff;border-radius:10px;padding:8px;margin-top:8px;font-weight:700">I left this page</div></div></div></div></div>
+
+<div class="sc rv"><div class="txt"><span class="chip cg">Scenario 6 · Live view</span><h3>See the screen, live</h3><p>In the parent app or the PC console, once the child has started sharing.</p><ol class="steps"><li>The child starts the screen check and chooses “Show screen on PC”.</li><li>The parent opens the <b>Live</b> tab.</li><li>The view runs at about 22 fps and pauses on demand.</li></ol></div>
+<div class="phone"><div class="screen" style="background:#0b1b19"><span class="chip cg" style="position:absolute;top:14px;left:14px">● LIVE · 22 fps</span><div style="margin:50px 14px 0;height:330px;border-radius:16px;background:linear-gradient(160deg,#1d2733,#0a8f82 140%)"></div><div class="tabs"><span>Alerts</span><span class="on">Live</span><span>Approvals</span><span>Time</span></div></div></div></div>
+</div></section>
+
+<section id="how"><div class="wrap rv"><h2>How it works</h2><p class="lead">Checking happens on the child's phone. The hub on the parent's PC relays what the parent chooses to see.</p>
+<div class="arch"><div class="n"><b>📱 Child app</b><small>OCR + on-device rules, overlays, screen capture</small></div><div class="ar">⇄</div><div class="n"><b>🖥 Hub</b><small>Token pairing, alerts, policy, live stream</small></div><div class="ar">⇄</div><div class="n"><b>👪 Parent app &amp; console</b><small>Alerts, approvals, controls, live view</small></div></div>
+<div class="honest"><b>What we say honestly:</b> detection is rule-based on screen text and page signals; it flags risks, it doesn't replace a conversation with your child. Real explicit-image detection was not tested for this demo.</div></div></section>
+<footer>ScamGuard Kids · final-year project · Source code on GitHub</footer>
+<script>const o=new IntersectionObserver(e=>e.forEach(x=>x.isIntersecting&&x.target.classList.add('in')),{threshold:.12});document.querySelectorAll('.rv').forEach(e=>o.observe(e))</script>
+</body></html>

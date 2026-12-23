@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScamGuard · Child + Parent demo stage</title>
+<style>
+:root{--ink:#18312f;--muted:#637774;--teal:#087f75;--line:#dbe6e3;--red:#b84f3d}
+*{box-sizing:border-box}body{margin:0;background:#0f1e1c;color:#e7f1ef;font:14px/1.4 system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+.top{padding:10px 18px;background:#0b1715;display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #1f3733}
+.top h1{font-size:17px;margin:0;flex:1}.top small{color:#9bb7b2}
+.stage{flex:1;display:grid;grid-template-columns:minmax(380px,430px) 1fr;gap:14px;padding:14px;min-height:0}
+.side{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto}.lab{font:700 12px system-ui;letter-spacing:.08em;text-transform:uppercase;color:#7fd1c6}
+.phone{flex:none;width:360px;height:660px;margin:0 auto;border:9px solid #000;border-radius:34px;background:#fff;color:var(--ink);position:relative;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 14px 40px #0008}
+.sb{background:#f5f7f6;font-size:11px;padding:5px 14px;display:flex;justify-content:space-between;color:var(--muted)}
+.app{flex:1;min-height:0;display:flex;flex-direction:column}.tabs{display:flex;border-top:1px solid var(--line)}.tabs button{flex:1;border:0;background:#fff;padding:10px;font-weight:700;color:var(--muted);cursor:pointer}.tabs button.on{color:var(--teal);background:#e8f3f1}
+.pane{display:none;flex:1;min-height:0;flex-direction:column}.pane.on{display:flex}
+.chat{flex:1;overflow:auto;padding:10px;background:#eef3f2;display:flex;flex-direction:column;gap:6px}
+.b{max-width:80%;padding:7px 10px;border-radius:14px;word-break:break-word}.b.in{background:#fff;align-self:flex-start}.b.out{background:#bfe9e3;align-self:flex-end}.b.sys{align-self:center;background:#fbefd5;font-size:12px;text-align:center}
+.compose{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}.compose input{flex:1;border:1px solid var(--line);border-radius:18px;padding:8px 12px;font:inherit}
+.btn{border:0;background:var(--teal);color:#fff;border-radius:14px;padding:8px 13px;font:700 13px system-ui;cursor:pointer}.btn.alt{background:#e5efec;color:var(--ink)}.btn.bad{background:var(--red)}
+.warn{position:absolute;left:10px;right:10px;top:36px;background:#fff7e0;border:2px solid #e0a82e;border-radius:14px;padding:12px;box-shadow:0 8px 24px #0004;z-index:4;display:none}.warn.red{background:#fdeceb;border-color:var(--red)}.warn b{display:block;font-size:15px;margin-bottom:3px}
+.cover{position:absolute;inset:0;z-index:6;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;gap:10px}
+#lock{background:#12302d;color:#fff}#lock h2{margin:0;font-size:24px}#wait{background:#fffd;color:var(--ink);backdrop-filter:blur(3px)}
+.url{display:flex;gap:6px;padding:8px;background:#f5f7f6}.url input{flex:1;border:1px solid var(--line);border-radius:18px;padding:7px 12px;font:inherit;min-width:0}
+.page{flex:1;padding:16px;overflow:auto}.blurpage{filter:blur(14px);background:linear-gradient(135deg,#d33,#fa6,#a4f);height:100%;border-radius:12px}
+.ctl{background:#14282567;border:1px solid #1f3733;border-radius:12px;padding:10px}.ctl button{margin:3px 3px 0 0}
+.ctl .btn{background:#1d4a44}.ctl .btn:hover{background:#0f6a5f}.ctl input[type=text]{width:100%;padding:7px 10px;border-radius:9px;border:0;margin-top:6px;font:inherit}
+iframe{width:100%;height:100%;border:0;border-radius:14px;background:#f3f7f6}.right{display:flex;flex-direction:column;min-height:0}.right .lab{margin-bottom:6px}.right iframe{flex:1}
+.pill{background:#e5efec;color:var(--ink);border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700}
+@media(max-width:900px){.stage{grid-template-columns:1fr;overflow:auto}.right iframe{min-height:80vh}}
+</style></head><body>
+<div class="top"><h1>ScamGuard Kids <small>· child app (left) &nbsp;↔&nbsp; parent app (right) &nbsp;— both talk to the same hub</small></h1>
+<label><small>Clock: 1 real second =</small> <select id="speed"><option value="0.1">0.1 min</option><option value="1" selected>1 min</option><option value="5">5 min</option></select></label>
+<small id="net">connecting…</small></div>
+<div class="stage">
+<div class="side"><div class="lab">Child phone</div>
+ <div style="display:flex;gap:6px;justify-content:center"><button class="btn" id="modeReal">Real phone</button><button class="btn alt" id="modeSim">Simulator</button><span id="liveBadge" class="pill" style="align-self:center">not sharing</span></div>
+ <div class="phone" id="realPhone" style="display:none;background:#000"><img id="realImg" alt="Real phone screen" style="width:100%;height:100%;object-fit:contain" hidden><div id="realEmpty" style="color:#e7f1ef;text-align:center;padding:90px 26px"><b style="font-size:17px">Waiting for the real phone</b><br><br>On the phone: ScamGuard Kids → <b>Show screen on PC</b>, then accept Android's prompt. Nothing is saved.</div></div>
+ <div class="phone" id="phone"><div class="sb"><span id="clock">9:41</span><span>ScamGuard protecting ●</span></div>
+  <div class="app"><div class="pane on" id="p-chat"><div class="chat" id="chat"></div><div class="compose"><input id="msg" placeholder="Reply…" autocomplete="off"><button class="btn" id="send">Send</button></div></div>
+   <div class="pane" id="p-web"><div class="url"><input id="url" placeholder="Type a website address"><button class="btn" id="go">Go</button></div><div class="page" id="page"><p style="color:#637774">Try a link a stranger sent you.</p></div></div>
+   <div class="pane" id="p-me"><div class="page"><h3 style="margin:0">Screen time today</h3><div style="font-size:34px;font-weight:800" id="meUsed">0 min</div><p id="meLeft" style="color:#637774"></p><button class="btn alt" id="more">Ask parent for 15 more minutes</button><p style="color:#637774;margin-top:16px">Your parent can see alerts and snapshots of flagged messages, and approve replies. You can always see this here.</p></div></div></div>
+   <div class="tabs"><button data-p="chat" class="on">Chat</button><button data-p="web">Browser</button><button data-p="me">My time</button></div>
+  <div class="warn" id="warn"><b id="wTitle"></b><span id="wBody"></span><div style="margin-top:8px"><button class="btn alt" id="wOk">OK</button></div></div>
+  <div class="cover" id="wait"><div style="font-size:42px">⏳</div><b style="font-size:18px">Waiting for your parent</b><span>They’ll check this reply before it is sent.</span><button class="btn alt" id="cancelWait">Cancel reply</button></div>
+  <div class="cover" id="lock"><div style="font-size:52px">🌙</div><h2 id="lockTitle">Screen time is up</h2><span id="lockWhy"></span><button class="btn" id="lockMore">Ask for 15 more minutes</button><small id="lockMsg"></small></div></div>
+ <div class="ctl"><div class="lab">Play a scenario</div>
+  <button class="btn" data-m="Hey it's Alex from your game 😀 I need to verify your account — what is your password?">Password request</button>
+  <button class="btn" data-m="You are so mature. Where do you live? And don't tell your parents we talk, it's our little secret.">Grooming</button>
+  <button class="btn" data-m="You won a prize! Claim your prize now, pay the processing fee with a gift card code.">Prize + fee</button>
+  <button class="btn" data-m="free robux here → http://free-robux-gift.xyz/claim">Phishing link</button>
+  <button class="btn" data-m="lol did you finish the maths homework?">Safe message</button>
+  <input type="text" id="custom" placeholder="Type any message from a stranger, press Enter">
+  <div style="margin-top:8px"><span class="lab">Websites</span><br><button class="btn" data-u="xvideos.com">Adult site</button><button class="btn" data-u="http://paypa1-login.com/verify">Fake PayPal</button><button class="btn" data-u="wikipedia.org">Safe site</button></div></div>
+ <div class="ctl"><div class="lab">Child app link</div><small id="linkNote">Simulator is auto-paired to the hub. A real phone can pair too using the Link devices tab.</small></div></div>
+<div class="right"><div class="lab">Parent app (web console — same API as the Android parent app)</div><iframe id="parent" title="Parent console"></iframe></div></div>
+<script>
+const KEY="__CONSOLE_TOKEN__",PH={"X-Parent-Key":KEY,"Content-Type":"application/json"};let CH=null;
+const $=id=>document.getElementById(id);
+const post=(p,b,h)=>fetch(p,{method:"POST",headers:h,body:JSON.stringify(b||{})}).then(r=>r.json());
+const TXT={SCAM_SIGNAL:["This could be a scam","This message may be trying to trick you. Don’t tap links or share passwords or codes. Ask an adult you trust."],
+ GROOMING_SIGNAL:["This chat may be unsafe","Someone may be asking for photos, your location, or secrets. Don’t send them. Tell an adult you trust."],
+ PII:["Keep your info private","This message may ask for private info. Ask an adult you trust."],TRADING_SCAM:["Pause before trading","This may be a trick. Don’t send an item or money first."],
+ WEB_THREAT:["Dangerous website","This link may be a fake page that steals logins. Don’t sign in."],ADULT_WEBSITE:["Screen blurred for safety","This website may show adult content. Press Back and tell an adult you trust."]};
+let lastFlagged=null,waiting=null,currentSnapshotModel={type:"chat"},state=null,usedMin=0,lastSync=0;
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button,.pane").forEach(x=>x.classList.remove("on"));b.classList.add("on");$("p-"+b.dataset.p).classList.add("on")});
+function bubble(t,c){const d=document.createElement("div");d.className="b "+c;d.textContent=t;$("chat").append(d);$("chat").scrollTop=1e9;return d}
+function warn(cat,red){const t=TXT[cat]||["Pause before you reply","Ask an adult you trust."];$("wTitle").textContent=t[0];$("wBody").textContent=t[1];$("warn").className="warn"+(red?" red":"");$("warn").style.display="block"}
+$("wOk").onclick=()=>$("warn").style.display="none";
+function snap(blur){const c=document.createElement("canvas");c.width=270;c.height=480;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,270,480);
+ const m=currentSnapshotModel;x.font="bold 17px sans-serif";
+ if(m.type==="chat"){x.fillStyle="#eef3f2";x.fillRect(0,0,270,480);let y=30;for(const l of m.lines.slice(-8)){const w=x.measureText(l.t).width;const words=l.t.split(" "),rows=[];let r="";for(const wd of words){if(x.measureText(r+wd).width>225){rows.push(r);r=""}r+=wd+" "}rows.push(r);
+   const bw=Math.min(250,Math.max(...rows.map(s=>x.measureText(s).width))+16),bh=rows.length*22+12,bx=l.out?270-bw-10:10;x.fillStyle=l.out?"#bfe9e3":"#fff";x.fillRect(bx,y,bw,bh);x.fillStyle="#18312f";rows.forEach((s,i)=>x.fillText(s,bx+8,y+20+i*22));y+=bh+8}}
+ else{x.fillStyle="#f5f7f6";x.fillRect(0,0,270,34);x.fillStyle="#18312f";x.fillText(m.url,14,22);const g=x.createLinearGradient(0,0,270,480);g.addColorStop(0,"#d33");g.addColorStop(.5,"#fa6");g.addColorStop(1,"#a4f");x.fillStyle=m.adult?g:"#fff";x.fillRect(10,50,250,380);if(!m.adult){x.fillStyle="#18312f";x.fillText(m.title||"Sign in to your account",24,90);x.strokeRect(24,110,220,26);x.strokeRect(24,150,220,26)}}
+ if(blur){const o=document.createElement("canvas");o.width=135;o.height=240;const ox=o.getContext("2d");ox.filter="blur(7px)";ox.drawImage(c,0,0,135,240);return o.toDataURL("image/jpeg",.5).split(",")[1]}
+ return c.toDataURL("image/jpeg",.7).split(",")[1]}
+async function report(kind,finding,blur,source){const body={kind,category:finding.category,reason:finding.reason,excerpt:finding.excerpt,source,snapshot:snap(blur),blurred:blur};
+ await post("/api/child/events",body,CH)}
+async function analyze(text){return (await post("/api/demo/analyze",{text},PH)).finding}
+async function incoming(text){bubble(text,"in");currentSnapshotModel={type:"chat",lines:[...$("chat").children].filter(n=>n.classList.contains("b")&&!n.classList.contains("sys")).map(n=>({t:n.textContent,out:n.classList.contains("out")}))};
+ const f=await analyze(text);if(!f){lastFlagged=null;return}lastFlagged={text,finding:f};warn(f.category,/GROOM|ADULT/.test(f.category));bubble("⚠ ScamGuard flagged this message and told your parent.","sys");await report("message",f,false,"Chat")}
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>incoming(b.dataset.m));
+$("custom").onkeydown=e=>{if(e.key==="Enter"&&e.target.value.trim()){incoming(e.target.value.trim());e.target.value=""}};
+async function send(){const t=$("msg").value.trim();if(!t||waiting)return;
+ const own=await analyze(t),needs=lastFlagged||own;
+ if(!needs){bubble(t,"out");$("msg").value="";return}
+ const r=await post("/api/child/replies",{incoming:lastFlagged?lastFlagged.text:"",draft:t,category:(lastFlagged?lastFlagged.finding:own).category,reason:(lastFlagged?lastFlagged.finding:own).reason},CH);
+ if(!r.id)return;waiting={id:r.id,text:t};$("wait").style.display="flex";$("msg").value=""}
+$("send").onclick=send;$("msg").onkeydown=e=>{if(e.key==="Enter")send()};
+$("cancelWait").onclick=()=>{waiting=null;$("wait").style.display="none";bubble("You cancelled this reply.","sys")};
+async function checkReply(){if(!waiting)return;const r=await fetch("/api/child/replies/"+waiting.id,{headers:CH}).then(r=>r.json());
+ if(r.status==="approved"){bubble(waiting.text,"out");lastFlagged=null}else if(r.status==="denied"){bubble("Your parent didn’t allow this reply."+(r.note?" “"+r.note+"”":""),"sys")}else if(r.status==="expired"){bubble("No answer yet — the reply was not sent.","sys")}else return;
+ waiting=null;$("wait").style.display="none"}
+async function visit(raw){const u=raw.trim();if(!u)return;$("url").value=u;const f=await analyze(u);const pg=$("page");pg.replaceChildren();
+ if(f&&f.category==="ADULT_WEBSITE"){currentSnapshotModel={type:"web",url:u,adult:true};const d=document.createElement("div");d.className="blurpage";pg.append(d);warn(f.category,true);await report("web",f,true,"Browser")}
+ else if(f){currentSnapshotModel={type:"web",url:u,title:"Verify your account"};pg.textContent="⚠ "+f.reason;pg.style.color="#b84f3d";warn(f.category,false);await report("web",f,false,"Browser")}
+ else{currentSnapshotModel={type:"web",url:u,title:"Welcome"};pg.style.color="";const p=document.createElement("p");p.textContent="Page loaded: "+u;pg.append(p)}}
+$("go").onclick=()=>visit($("url").value);$("url").onkeydown=e=>{if(e.key==="Enter")visit(e.target.value)};document.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>{document.querySelector('[data-p="web"]').click();visit(b.dataset.u)});
+async function askTime(){const r=await post("/api/child/time-requests",{minutes:15,note:"Please, I need to finish my homework"},CH);$("lockMsg").textContent=r.id?"Request sent. Waiting for your parent…":"Could not send request.";if(r.id)bubble("You asked for 15 more minutes.","sys")}
+$("more").onclick=askTime;$("lockMore").onclick=askTime;
+async function tick(){const speed=+$("speed").value;if(state&&!state.locked){usedMin+=speed/1;}
+ const sync=await fetch("/api/child/sync",{headers:CH}).then(r=>r.json()).catch(()=>null);if(!sync){$("net").textContent="hub unreachable";return}$("net").textContent="synced ✓";
+ await post("/api/child/usage",{minutes:Math.floor(usedMin),watching:true},CH);state=sync.state;usedMin=Math.max(usedMin,sync.usedMin);
+ $("meUsed").textContent=Math.floor(usedMin)+" min";$("meLeft").textContent=state.locked?"Locked":Math.max(0,Math.floor(state.remainingMin-0))+" min left today";
+ const reasons={parent:["Your parent locked this phone","Ask them if you need it unlocked."],bedtime:["Bedtime","Phones rest at night. See you tomorrow!"],limit:["Screen time is up","You used all of today’s time."]};
+ if(state.locked){const t=reasons[state.reason]||["Locked",""];$("lockTitle").textContent=t[0];$("lockWhy").textContent=t[1];$("lock").style.display="flex"}else{$("lock").style.display="none";$("lockMsg").textContent=""}
+ const d=new Date();$("clock").textContent=d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});await checkReply()}
+(async()=>{const r=await post("/api/demo/child-token",{},PH);CH={Authorization:"Bearer "+r.token,"Content-Type":"application/json"};
+ $("parent").src="/console/"+KEY;bubble("Hi! Pick a scenario below, or type a message from a stranger.","sys");setInterval(()=>tick().catch(()=>$("net").textContent="hub unreachable"),1000);tick()})();
+
+let mode="auto",verR="-1",busyR=false;
+function setMode(m){mode=m;$("realPhone").style.display=m==="real"?"flex":"none";$("phone").style.display=m==="real"?"none":"flex";
+ $("modeReal").className="btn"+(m==="real"?"":" alt");$("modeSim").className="btn"+(m==="sim"?"":" alt")}
+$("modeReal").onclick=()=>setMode("real");$("modeSim").onclick=()=>setMode("sim");setMode("sim");
+let streamOn=false;
+let streamAt=0;function startStream(){if(streamOn){if($("realImg").naturalWidth===0&&Date.now()-streamAt>4000){streamOn=false}else return}streamOn=true;streamAt=Date.now();$("realImg").src=`/api/parent/stream/${KEY}?t=${Date.now()}`;$("realImg").hidden=false;$("realEmpty").hidden=true}
+function stopStream(){if(!streamOn)return;streamOn=false;$("realImg").removeAttribute("src");$("realImg").hidden=true;$("realEmpty").hidden=false}
+async function pollReal(){try{const r=await fetch("/api/status",{headers:PH,cache:"no-store"});const j=await r.json();const live=!!j.live;
+ $("liveBadge").textContent=live?"LIVE · real phone":"not sharing";
+ if(live){if(mode==="sim"&&!window.userPickedSim)setMode("real");startStream()}else stopStream()}catch(_){}}
+$("modeSim").addEventListener("click",()=>window.userPickedSim=true);$("modeReal").addEventListener("click",()=>window.userPickedSim=false);
+$("realImg").addEventListener("error",()=>{streamOn=false});
+setInterval(pollReal,700);pollReal();
+</script></body></html>
