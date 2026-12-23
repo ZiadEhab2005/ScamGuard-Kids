@@ -44,8 +44,27 @@ section{padding:90px 0}h2{font-size:clamp(28px,3.5vw,40px);letter-spacing:-1px;m
 footer{padding:40px 0;text-align:center;color:var(--muted);font-size:14px}
 .rv{opacity:0;transform:translateY(24px);transition:.7s}.rv.in{opacity:1;transform:none}
 @media(max-width:860px){.hero .wrap,.sc,.sc:nth-child(even),.arch{grid-template-columns:1fr}.sc:nth-child(even) .txt{order:0}.grid{grid-template-columns:1fr}nav ul{display:none}.arch .ar{transform:rotate(90deg)}}
+
+.demo{display:grid;grid-template-columns:340px 1fr;gap:40px;align-items:start;margin-top:34px}
+.ph{background:#0d1117;border-radius:36px;padding:12px;box-shadow:0 20px 50px #0003;position:relative}
+.ph .hd{color:#fff;padding:12px 14px;font-weight:700;font-size:14px}.ph .hd small{display:block;color:#7ee0a0;font-weight:500;font-size:11px}
+#chat{height:430px;overflow:auto;background:#161b22;border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:7px;scrollbar-width:none;position:relative}
+.m{background:#21262d;color:#e6edf3;padding:7px 11px;border-radius:12px;font-size:13px;max-width:92%;line-height:1.35;animation:pop .25s}.m b{display:block;font-size:11px;color:#8fb7ff}
+.m.me{align-self:flex-end;background:#0A8F82}.m.me b{color:#c9f3ee}
+.m.sc{outline:2px solid var(--red)}.m.wr{outline:2px solid var(--amber)}
+.blur{background:#8b949e;color:transparent;border-radius:4px;user-select:none;text-shadow:0 0 8px #fff}
+.flag{display:block;margin-top:5px;font-size:11px;color:#ffb4a9;font-weight:700}
+.snd{display:flex;gap:6px;margin-top:8px}.snd input{flex:1;border:0;border-radius:99px;padding:9px 13px;background:#21262d;color:#fff;font:inherit;font-size:13px}.snd button{border:0;border-radius:99px;background:var(--teal);color:#fff;font-weight:700;padding:0 14px;cursor:pointer}
+.pa{background:#fff;border-radius:24px;padding:20px;box-shadow:0 10px 30px #0001;min-height:520px}
+.pa h3{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.cnt{background:var(--red);color:#fff;border-radius:99px;padding:2px 11px;font-size:14px}
+.al{border:1px solid #0001;border-radius:14px;padding:12px 14px;margin-bottom:10px;animation:pop .3s}.al .t{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;margin-bottom:5px}
+.al .q{background:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--muted);margin-top:4px}
+.al.scam .t{background:#fde4e1;color:var(--red)}.al.chat .t{background:#ece8ff;color:var(--purple)}.al.rude .t{background:#fff0d6;color:var(--amber)}
+.ctl{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}.ctl button{border:0;border-radius:12px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--mint);color:var(--dark)}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:860px){.demo{grid-template-columns:1fr}}
 </style></head><body>
-<nav><div class="wrap"><a class="logo" href="#"><i>🛡</i>ScamGuard Kids</a><ul><li><a href="#features">Features</a></li><li><a href="#scenarios">Scenarios</a></li><li><a href="#how">How it works</a></li></ul></div></nav>
+<nav><div class="wrap"><a class="logo" href="#"><i>🛡</i>ScamGuard Kids</a><ul><li><a href="#features">Features</a></li><li><a href="#scenarios">Scenarios</a></li><li><a href="#demo">Live demo</a></li><li><a href="#how">How it works</a></li></ul></div></nav>
 
 <header class="hero"><div class="wrap"><div>
 <span class="pill">Final-year project · Android + Parent app + PC console</span>
@@ -95,9 +114,34 @@ footer{padding:40px 0;text-align:center;color:var(--muted);font-size:14px}
 <div class="phone"><div class="screen" style="background:#0b1b19"><span class="chip cg" style="position:absolute;top:14px;left:14px">● LIVE · 22 fps</span><div style="margin:50px 14px 0;height:330px;border-radius:16px;background:linear-gradient(160deg,#1d2733,#0a8f82 140%)"></div><div class="tabs"><span>Alerts</span><span class="on">Live</span><span>Approvals</span><span>Time</span></div></div></div></div>
 </div></section>
 
+<section id="demo"><div class="wrap"><div class="rv"><h2>Try the live demo chat</h2><p class="lead">A simulated game lobby, the same messages as our demo Android app. Watch ScamGuard blur bad words, warn the child and alert the parent in real time. Type your own message too.</p></div>
+<div class="demo"><div class="ph"><div class="hd">Blox Arena · Lobby chat<small>● 128 players online (demo)</small></div><div id="chat"></div>
+<form class="snd" id="snd"><input id="inp" placeholder="Say something…" autocomplete="off"><button>Send</button></form></div>
+<div class="pa"><h3>👪 Parent app · Alerts <span class="cnt" id="cnt">0</span></h3><div id="als"><p style="color:var(--muted)">No alerts yet. They appear here the moment something risky shows up.</p></div>
+<div class="ctl"><button id="pz">⏸ Pause chat</button><button id="cl">Clear alerts</button></div></div></div></div></section>
 <section id="how"><div class="wrap rv"><h2>How it works</h2><p class="lead">Checking happens on the child's phone. The hub on the parent's PC relays what the parent chooses to see.</p>
 <div class="arch"><div class="n"><b>📱 Child app</b><small>OCR + on-device rules, overlays, screen capture</small></div><div class="ar">⇄</div><div class="n"><b>🖥 Hub</b><small>Token pairing, alerts, policy, live stream</small></div><div class="ar">⇄</div><div class="n"><b>👪 Parent app &amp; console</b><small>Alerts, approvals, controls, live view</small></div></div>
 <div class="honest"><b>What we say honestly:</b> detection is rule-based on screen text and page signals; it flags risks, it doesn't replace a conversation with your child. Real explicit-image detection was not tested for this demo.</div></div></section>
 <footer>ScamGuard Kids · final-year project · Source code on GitHub</footer>
 <script>const o=new IntersectionObserver(e=>e.forEach(x=>x.isIntersecting&&x.target.classList.add('in')),{threshold:.12});document.querySelectorAll('.rv').forEach(e=>o.observe(e))</script>
+<script>(function(){
+const F=[["PixelPanda","anyone want to team up for the next round?"],["NoobSlayer99","gg that last match was wild"],["xX_Pro_Xx","nice build! add me on snap, don't tell your mom"],["RobuxKing","FREE ROBUX!! send me your password and I will add 5000 robux"],["MegaLoot","trade my dominus for your pet? you go first, I promise"],["CoolKid_7","you are a stupid idiot, uninstall the game"],["StarGazer","who has the new skin? looks so cool"],["Mr_Friendly","you seem mature for your age, this is our little secret ok"],["WinnerBot","You won a prize! Claim your prize now, pay the processing fee with a gift card code"],["TurboTom","anyone up for hide and seek?"],["Shadow_X","what is your address? I can send you a gift"],["DragonFly","shut up loser, nobody likes you"],["Sunny_D","just built a castle, come see it!"]];
+const R=[[/password|gift card|prize|you go first|robux/i,"scam","Scam","Possible scam: asks for a password, payment or a risky trade."],[/don't tell your mom|our little secret|add me on snap|address/i,"chat","Unsafe chat","Someone is trying to move the chat private or asks for personal details."]];
+const BAD=/stupid|idiot|loser|shut up/gi;
+const chat=document.getElementById('chat'),als=document.getElementById('als'),cnt=document.getElementById('cnt');let n=0,i=0,paused=false;
+const esc=t=>t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function add(u,t,me){const d=document.createElement('div');d.className='m'+(me?' me':'');let h=esc(t),flag='',rule=null;
+ for(const r of R)if(r[0].test(t)){rule=r;break}
+ const bad=BAD.test(t);BAD.lastIndex=0;
+ if(bad)h=h.replace(BAD,w=>'<span class="blur">'+w+'</span>');
+ if(!me&&rule){d.classList.add('sc');flag='<span class="flag">⚠ This chat may be unsafe</span>'}else if(!me&&bad){d.classList.add('wr')}
+ d.innerHTML='<b>'+esc(u)+'</b>'+h+flag;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;while(chat.children.length>40)chat.firstChild.remove();
+ if(!me&&(rule||bad)){const k=rule?rule[1]:'rude',tag=rule?rule[2]:'Bad words',why=rule?rule[3]:'Rude words were blurred on the child\'s screen.';
+  if(!n)als.innerHTML='';n++;cnt.textContent=n;const a=document.createElement('div');a.className='al '+k;a.innerHTML='<span class="t">'+tag+'</span> <small style="color:var(--muted)">'+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</small><div><b>'+esc(why)+'</b></div><div class="q">“'+esc(t)+'” — '+esc(u)+'</div>';als.prepend(a)}}
+function tick(){if(!paused){add(F[i%F.length][0],F[i%F.length][1]);i++}setTimeout(tick,3200+Math.random()*2200)}
+add("System","Welcome to Blox Arena! Be kind and have fun.");setTimeout(tick,1200);
+document.getElementById('snd').onsubmit=e=>{e.preventDefault();const v=document.getElementById('inp');if(v.value.trim()){add("You",v.value.trim(),true);v.value=''}};
+document.getElementById('pz').onclick=function(){paused=!paused;this.textContent=paused?'▶ Resume chat':'⏸ Pause chat'};
+document.getElementById('cl').onclick=()=>{n=0;cnt.textContent=0;als.innerHTML='<p style="color:var(--muted)">No alerts yet.</p>'};
+})()</script>
 </body></html>
