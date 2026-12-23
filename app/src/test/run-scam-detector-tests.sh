@@ -16,6 +16,9 @@ javac -d "$classes_dir" \
     "$project_root/app/src/main/java/org/scamguard/kids/ReplyStatus.java" \
     "$project_root/app/src/main/java/org/scamguard/kids/AgeProfile.java" \
     "$project_root/app/src/main/java/org/scamguard/kids/ProfanityFilter.java" \
-    "$script_dir/java/org/scamguard/kids/ScamDetectorTest.java"
+    "$script_dir/java/org/scamguard/kids/ScamDetectorTest.java" \
+    "$project_root/app/src/main/java/org/scamguard/kids/ScrollTracker.java" \
+    "$script_dir/java/org/scamguard/kids/ScrollTrackerTest.java"
 cd "$project_root"
 java -cp "$classes_dir" org.scamguard.kids.ScamDetectorTest
+java -cp "$classes_dir" org.scamguard.kids.ScrollTrackerTest

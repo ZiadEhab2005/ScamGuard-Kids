@@ -22,12 +22,15 @@ final class NudityTextDetector {
             "لا تبحث عن", "لا تشاهد", "لا تفتح", "لا ترسل", "تجنب", "ابتعد عن"
     };
 
+    private static final Pattern NOT_LATIN = Pattern.compile("[^a-z0-9'/-]+"), SPACES = Pattern.compile("\\s+"),
+            NOT_LETTERS = Pattern.compile("[^\\p{L}0-9]+");
+
     private NudityTextDetector() { }
 
     static ScamDetector.Finding inspect(String raw) {
         if (raw == null || raw.trim().isEmpty()) return null;
-        String english = raw.toLowerCase(Locale.ROOT).replace('\u2019', '\'')
-                .replaceAll("[^a-z0-9'/-]+", " ").replaceAll("\\s+", " ").trim();
+        String english = raw.toLowerCase(Locale.ROOT).replace('\u2019', '\'');
+        english = SPACES.matcher(NOT_LATIN.matcher(english).replaceAll(" ")).replaceAll(" ").trim();
         String arabic = normalizeArabic(raw);
 
         if (isMakeupPhrase(english) || ENGLISH_SAFETY_ADVICE.matcher(english).find()
@@ -58,6 +61,7 @@ final class NudityTextDetector {
     }
 
     private static boolean containsAnyArabic(String text, String[] phrases) {
+        if (!ScamDetector.hasArabic(text)) return false;
         for (String phrase : phrases) if (text.contains(normalizeArabic(phrase))) return true;
         return false;
     }
@@ -75,6 +79,6 @@ final class NudityTextDetector {
             }
             normalized.append(Character.toLowerCase(c));
         }
-        return normalized.toString().replaceAll("[^\\p{L}0-9]+", " ").replaceAll("\\s+", " ").trim();
+        return SPACES.matcher(NOT_LETTERS.matcher(normalized).replaceAll(" ")).replaceAll(" ").trim();
     }
 }

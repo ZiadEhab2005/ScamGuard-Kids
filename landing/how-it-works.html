@@ -141,7 +141,8 @@ dl{grid-template-columns:150px 1fr;gap:5px 16px;font-size:14px}footer{padding:20
 <dl>
 <dt>Android (Java)</dt><dd>Both apps are native Android apps, built with Gradle. Screens are drawn in code, with no extra libraries, to keep the apps small.</dd>
 <dt>MediaProjection</dt><dd>Android's built-in, permission-based way to capture the screen. It is what lets the app "look".</dd>
-<dt>ML Kit Text Recognition</dt><dd>Google's on-device OCR (reading words from pictures) for English and Latin text. Runs about 4 times a second.</dd>
+<dt>ML Kit Text Recognition</dt><dd>Google's on-device OCR (reading words from pictures) for English and Latin text. Reads new lines as they appear, usually in under half a second.</dd>
+<dt>Scroll tracking</dt><dd>Our own code compares each picture of the screen with the one before to see how far a chat moved, so the covers move with the words.</dd>
 <dt>TensorFlow Lite / LiteRT</dt><dd>Google's engine for running small AI models on a phone, with no internet.</dd>
 <dt>nsfw_model</dt><dd>Open-source (MIT) image classifier for adult pictures.</dd>
 <dt>GLiClass-Edge</dt><dd>Open (Apache-2.0) small text classifier, used only in "Try a sample".</dd>

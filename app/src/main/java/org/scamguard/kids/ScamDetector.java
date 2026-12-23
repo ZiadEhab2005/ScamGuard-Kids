@@ -182,8 +182,17 @@ final class ScamDetector {
 
     /** OCR can mistake status-bar digits for a phone; require nearby phone context on screen. */
     static Finding inspectScreenText(String raw) {
-        return inspect(raw, false);
+        if (raw == null) return null;
+        synchronized (RECENT) { if (RECENT.containsKey(raw)) return RECENT.get(raw); }
+        Finding finding = inspect(raw, false);
+        synchronized (RECENT) { RECENT.put(raw, finding); }
+        return finding;
     }
+
+    /** Most lines stay on screen between two passes, so their verdict (even "fine") is reused. Memory only. */
+    private static final java.util.Map<String, Finding> RECENT = new java.util.LinkedHashMap<String, Finding>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Finding> eldest) { return size() > 300; }
+    };
 
     private static Finding inspect(String raw, boolean allowUnlabeledPhoneNumber) {
         Finding found = inspectRules(raw, allowUnlabeledPhoneNumber);
@@ -396,29 +405,53 @@ final class ScamDetector {
         return false;
     }
 
+    /** Built once: compiling these for every line on screen used to delay the word covers by seconds. */
+    private static final Pattern NOT_LATIN = Pattern.compile("[^a-z0-9'/-]+"), SPACES = Pattern.compile("\\s+"),
+            NOT_LETTERS = Pattern.compile("[^\\p{L}0-9]+");
+    private static final Pattern[] TYPOS = {
+            Pattern.compile("\\b(?:passwrod|pasword|passsword|pa55word)\\b"),
+            Pattern.compile("\\b(?:passwrd|passw0rd|p[a@]ssword)\\b"),
+            Pattern.compile("\\b(?:verfication|varification)\\b"),
+            Pattern.compile("\\b(?:adress|addres|adres|addresss)\\b"),
+            Pattern.compile("\\b(?:acount|accout|accountt|accnt|acct)\\b"),
+            Pattern.compile("\\b(?:whre|wher|whr|wherre)\\b"),
+            Pattern.compile("\\b(?:waht|wht|whut)\\b"),
+            Pattern.compile("\\b(?:boddy|bdy)\\b"),
+            Pattern.compile("\\b(?:coed|c0de|cod)\\b"),
+            Pattern.compile("\\b(?:addy|adressee)\\b"),
+            Pattern.compile("\\bnum\\b"),
+            Pattern.compile("\\b(?:pls|plz)\\b"),
+            Pattern.compile("\\bgimme\\b"),
+            Pattern.compile("\\bur\\b"),
+            Pattern.compile("\\bu(?=\\s+(?:password|passcode|passwd|pwd|pw|code|bank|account|address|location|number|body|photo|pic|pics|nudes|nude))"),
+            Pattern.compile("\\bu\\b"),
+            Pattern.compile("\\bwya\\b"),
+            Pattern.compile("\\b(?:noods|n00ds)\\b"),
+            Pattern.compile("\\bwhat\\s+your\\b"),
+            Pattern.compile("\\bwhats\\b"),
+    };
+    private static final String[] TYPO_FIXES = {
+            "password", "password", "verification", "address", "account", "where", "what", "body", "code", "address", "number", "please", "give me", "your", "your", "you", "where you at", "nudes", "what is your", "what is"
+    };
+
     private static String normalize(String raw) {
-        String text = raw.toLowerCase(Locale.ROOT).replace('\u2019', '\'')
-                .replaceAll("[^a-z0-9'/-]+", " ").replaceAll("\\s+", " ").trim();
-        return text.replaceAll("\\b(?:passwrod|pasword|passsword|pa55word)\\b", "password")
-                .replaceAll("\\b(?:passwrd|passw0rd|p[a@]ssword)\\b", "password")
-                .replaceAll("\\b(?:verfication|varification)\\b", "verification")
-                .replaceAll("\\b(?:adress|addres|adres|addresss)\\b", "address")
-                .replaceAll("\\b(?:acount|accout|accountt|accnt|acct)\\b", "account")
-                .replaceAll("\\b(?:whre|wher|whr|wherre)\\b", "where")
-                .replaceAll("\\b(?:waht|wht|whut)\\b", "what")
-                .replaceAll("\\b(?:boddy|bdy)\\b", "body")
-                .replaceAll("\\b(?:coed|c0de|cod)\\b", "code")
-                .replaceAll("\\b(?:addy|adressee)\\b", "address")
-                .replaceAll("\\bnum\\b", "number")
-                .replaceAll("\\b(?:pls|plz)\\b", "please")
-                .replaceAll("\\bgimme\\b", "give me")
-                .replaceAll("\\bur\\b", "your")
-                .replaceAll("\\bu(?=\\s+(?:password|passcode|passwd|pwd|pw|code|bank|account|address|location|number|body|photo|pic|pics|nudes|nude))", "your")
-                .replaceAll("\\bu\\b", "you")
-                .replaceAll("\\bwya\\b", "where you at")
-                .replaceAll("\\b(?:noods|n00ds)\\b", "nudes")
-                .replaceAll("\\bwhat\\s+your\\b", "what is your")
-                .replaceAll("\\bwhats\\b", "what is");
+        String text = NOT_LATIN.matcher(raw.toLowerCase(Locale.ROOT).replace('\u2019', '\'')).replaceAll(" ");
+        text = SPACES.matcher(text).replaceAll(" ").trim();
+        for (int i = 0; i < TYPOS.length; i++) text = TYPOS[i].matcher(text).replaceAll(TYPO_FIXES[i]);
+        return text;
+    }
+
+    private static final java.util.Map<String, String> ARABIC_CUES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String arabicCue(String cue) {
+        String normalized = ARABIC_CUES.get(cue);
+        if (normalized == null) ARABIC_CUES.put(cue, normalized = normalizeArabic(cue));
+        return normalized;
+    }
+
+    static boolean hasArabic(String text) {
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) >= '\u0600' && text.charAt(i) <= '\u06FF') return true;
+        return false;
     }
 
     private static String normalizeArabic(String raw) {
@@ -435,7 +468,7 @@ final class ScamDetector {
             }
             normalized.append(Character.toLowerCase(c));
         }
-        return normalized.toString().replaceAll("[^\\p{L}0-9]+", " ").replaceAll("\\s+", " ").trim();
+        return SPACES.matcher(NOT_LETTERS.matcher(normalized).replaceAll(" ")).replaceAll(" ").trim();
     }
 
     private static String normalizeDigits(String raw) {
@@ -450,8 +483,9 @@ final class ScamDetector {
     }
 
     private static String findUnnegatedArabicCue(String text, String[] cues) {
+        if (!hasArabic(text)) return null;
         for (String cue : cues) {
-            String normalizedCue = normalizeArabic(cue);
+            String normalizedCue = arabicCue(cue);
             int match = text.indexOf(normalizedCue);
             while (match >= 0) {
                 if (!hasArabicNegation(text, match)) return cue;

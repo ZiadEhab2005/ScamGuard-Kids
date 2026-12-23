@@ -47,7 +47,7 @@ public final class ScreenWatchService extends Service {
     static final String EXTRA_SHARE_LIVE = "share_live_with_pc";
     private static final String CHANNEL = "scamguard_capture";
     private static final int FOREGROUND_ID = 4102;
-    private static final long MIN_FRAME_INTERVAL_MS = 250;
+    private static final long MIN_FRAME_INTERVAL_MS = 120;
     private static final long LIVE_FRAME_INTERVAL_MS = 40;
     private static final long ARABIC_FRAME_INTERVAL_MS = 1_200;
     private static final long IMAGE_SAFETY_INTERVAL_MS = 1_200;
@@ -87,12 +87,17 @@ public final class ScreenWatchService extends Service {
     private ScamWarningOverlay warningOverlay;
     private WordBlurOverlay wordBlur;
     private final FrameSignature signature = new FrameSignature();
-    private boolean blurBadWords = true, strictWords;
+    private volatile boolean blurBadWords = true, strictWords;
+    private final ScrollTracker scrollTracker = new ScrollTracker();
+    private HandlerThread trackThread;
+    private Handler trackHandler;
+    /** Newest frame that OCR has not read yet (track thread only). */
+    private Image pendingFrame;
     private long policyReadAt;
     private final AtomicBoolean processing = new AtomicBoolean(false);
     private final AtomicBoolean arabicProcessing = new AtomicBoolean(false);
     private final AtomicBoolean imageSafetyProcessing = new AtomicBoolean(false);
-    private final java.util.HashMap<String, Long> recentAlerts = new java.util.HashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> recentAlerts = new java.util.concurrent.ConcurrentHashMap<>();
     private long lastAcceptedFrameAt;
     private long lastLiveFrameAt;
     private long lastArabicAcceptedAt;
@@ -121,13 +126,16 @@ public final class ScreenWatchService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         createChannel();
-        workerThread = new HandlerThread("ScamGuard-OCR", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        workerThread = new HandlerThread("ScamGuard-OCR", android.os.Process.THREAD_PRIORITY_DEFAULT);
         workerThread.start();
         worker = new Handler(workerThread.getLooper());
         liveThread = new HandlerThread("ScamGuard-Live", android.os.Process.THREAD_PRIORITY_DISPLAY);
         liveThread.start();
         liveHandler = new Handler(liveThread.getLooper());
-        arabicWorkerThread = new HandlerThread("ScamGuard-Arabic-OCR", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        trackThread = new HandlerThread("ScamGuard-Track", android.os.Process.THREAD_PRIORITY_DISPLAY);
+        trackThread.start();
+        trackHandler = new Handler(trackThread.getLooper());
+        arabicWorkerThread = new HandlerThread("ScamGuard-Arabic-OCR", android.os.Process.THREAD_PRIORITY_LOWEST);
         arabicWorkerThread.start();
         arabicWorker = new Handler(arabicWorkerThread.getLooper());
         imageSafetyWorkerThread = new HandlerThread("ScamGuard-Image-Safety", android.os.Process.THREAD_PRIORITY_BACKGROUND);
@@ -217,45 +225,102 @@ public final class ScreenWatchService extends Service {
     }
 
     private ImageReader createImageReader(int width, int height) {
-        ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        ImageReader reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 4);
         reader.setOnImageAvailableListener(available -> {
             Image image = null;
             try {
                 image = available.acquireLatestImage();
                 if (image == null) return;
-                long now = SystemClock.elapsedRealtime();
-                boolean sharingWithPc = PcLiveView.isSharing(this);
-                if (sharingWithPc && liveDisplay == null) mainHandler.post(this::ensureLiveDisplay);
-                if (sharingWithPc && liveDisplay != null) sharingWithPc = false; // live frames come from the small dedicated display
-                if (appVisible && !sharingWithPc) {
-                    image.close();
+                if (PcLiveView.isSharing(this)) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (liveDisplay == null) mainHandler.post(this::ensureLiveDisplay);
+                    // Live frames normally come from the small dedicated display.
+                    if (liveDisplay == null && now - lastLiveFrameAt >= LIVE_FRAME_INTERVAL_MS) {
+                        lastLiveFrameAt = now;
+                        sendLivePreview(image);
+                    }
+                }
+                if (appVisible) {
+                    if (trackedLast) mainHandler.post(() -> { if (wordBlur != null) wordBlur.dismiss(); });
+                    trackedLast = false;
                     return;
                 }
-                if (sharingWithPc) {
-                    if (now - lastLiveFrameAt < LIVE_FRAME_INTERVAL_MS) { image.close(); return; }
-                    lastLiveFrameAt = now;
-                    boolean analyzeForSafety = !appVisible
-                            && now - lastAcceptedFrameAt >= MIN_FRAME_INTERVAL_MS
-                            && processing.compareAndSet(false, true);
-                    if (!analyzeForSafety) {
-                        sendLivePreview(image);
-                        image.close();
-                        return;
-                    }
-                } else {
-                    if (now - lastAcceptedFrameAt < MIN_FRAME_INTERVAL_MS) { image.close(); return; }
-                    if (!processing.compareAndSet(false, true)) { image.close(); return; }
-                }
-                lastAcceptedFrameAt = now;
-                Image frame = image;
-                worker.post(() -> analyze(frame));
+                trackedLast = true;
+                trackMotion(image);
+                if (pendingFrame != null) pendingFrame.close();
+                pendingFrame = image;
                 image = null;
+                readPendingFrame();
             } catch (RuntimeException ignored) {
+                // Skip this frame; the next one is only milliseconds away.
+            } finally {
                 if (image != null) image.close();
-                processing.set(false);
             }
-        }, liveHandler);
+        }, trackHandler);
         return reader;
+    }
+
+    /** Hands the newest unread frame to OCR as soon as the previous pass is done, so the last frame is never missed. */
+    private void readPendingFrame() {
+        if (stopped || pendingFrame == null || dirtyBottom < dirtyTop || processing.get()) return;
+        long wait = MIN_FRAME_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastAcceptedFrameAt);
+        if (wait > 0) {
+            trackHandler.removeCallbacks(readPending);
+            trackHandler.postDelayed(readPending, wait);
+            return;
+        }
+        if (!processing.compareAndSet(false, true)) return;
+        lastAcceptedFrameAt = SystemClock.elapsedRealtime();
+        Image frame = pendingFrame;
+        pendingFrame = null;
+        final int top = dirtyTop, bottom = dirtyBottom;
+        dirtyTop = Integer.MAX_VALUE;
+        dirtyBottom = -1;
+        if (!worker.post(() -> analyze(frame, top, bottom))) frame.close();
+    }
+
+    /** Rows that changed or scrolled into view since the last frame handed to OCR (written on the track thread only). */
+    private volatile int dirtyTop = Integer.MAX_VALUE, dirtyBottom = -1;
+    private volatile long lastScrollAt;
+
+    private void markDirty(ScrollTracker.Motion motion) {
+        int top = motion.top, bottom = motion.bottom;
+        if (motion.kind == ScrollTracker.Kind.SCROLL) {
+            lastScrollAt = SystemClock.elapsedRealtime();
+            if (dirtyBottom >= dirtyTop) { dirtyTop += motion.dy; dirtyBottom += motion.dy; }
+            // Only the strip that scrolled into view is new; everything else was read before.
+            if (motion.dy < 0) top = Math.max(top, bottom + motion.dy); else bottom = Math.min(bottom, top + motion.dy);
+        }
+        dirtyTop = Math.max(0, Math.min(dirtyTop, top));
+        dirtyBottom = Math.max(dirtyBottom, bottom);
+    }
+
+    private final Runnable readPending = this::readPendingFrame;
+
+    private void readingDone() {
+        processing.set(false);
+        trackHandler.post(readPending);
+    }
+
+    private boolean trackedLast;
+
+    /** Compares each frame with the one before it and lets the word covers follow any scrolling at once. */
+    private void trackMotion(Image image) {
+        Image.Plane plane = image.getPlanes()[0];
+        ByteBuffer pixels = plane.getBuffer();
+        int rows = image.getHeight(), stride = plane.getRowStride(), pixel = plane.getPixelStride();
+        int[] columns = new int[ScrollTracker.COLS];
+        for (int c = 0; c < columns.length; c++) {
+            // Neighbouring pairs share a memory fetch, which is what makes reading the frame slow.
+            columns[c] = (Math.round(image.getWidth() * (0.06f + 0.7f * (c / 2) / (columns.length / 2 - 1))) + (c & 1) * 7) * pixel + 1;
+        }
+        byte[] grid = scrollTracker.begin(rows);
+        for (int y = 0, i = 0; y < rows; y++) for (int column : columns) grid[i++] = pixels.get(y * stride + column);
+        ScrollTracker.Motion motion = scrollTracker.advance();
+        if (motion.kind == ScrollTracker.Kind.STILL) return;
+        markDirty(motion);
+        long frameNs = image.getTimestamp();
+        mainHandler.postAtFrontOfQueue(() -> { if (!stopped && wordBlur != null) wordBlur.onMotion(motion, frameNs); });
     }
 
     /** A second, small virtual display renders the live view in hardware, so no 10 MB copy per frame is needed. */
@@ -342,66 +407,161 @@ public final class ScreenWatchService extends Service {
 
     private volatile long parentScreenUntil;
 
-    private void analyze(Image image) {
-        Bitmap bitmap = null;
+    /** Extra rows read above and below a changed area so that words on its edge are read whole. */
+    private static final int READ_MARGIN = 130;
+    private static final long FULL_READ_MAX_WAIT_MS = 4_000;
+    /** When the first change arrived that no full read has covered yet; 0 if none (worker thread only). */
+    private long fullOwedSince;
+
+    private void analyze(Image image, int dirtyFrom, int dirtyTo) {
+        Bitmap frame = null;
         try {
-            bitmap = copyImageBitmap(image);
-            if (bitmap == null) { processing.set(false); return; }
-            Bitmap frame = bitmap;
-            int changedCells = signature.update(frame);
-            if (changedCells <= 1) {
-                // Nothing moved since the last pass: skip OCR and keep any word patches in place.
+            long started = SystemClock.elapsedRealtime();
+            long frameNs = image.getTimestamp();
+            frame = copyImageBitmap(image);
+            image.close(); // give the buffer back to the capture before the slow part
+            // A blinking cursor alone is worth a quick look at its rows, not another read of the whole screen.
+            boolean tiny = signature.update(frame) <= 1;
+            if (tiny && !blurBadWords) {
                 frame.recycle();
-                bitmap = null;
-                processing.set(false);
+                readingDone();
                 return;
             }
-            final boolean[] changed = signature.changedCells();
-            rememberView(frame);
-            final int frameWidth = frame.getWidth(), frameHeight = frame.getHeight();
+            dropSettled();
             if (liveDisplay == null) PcLiveView.sendFrame(this, frame);
-            boolean inParentApp = SystemClock.elapsedRealtime() < parentScreenUntil;
-            if (!inParentApp) {
-                scheduleImageSafetyCheck(frame);
-                scheduleArabicRecognition(frame);
-            }
-            Bitmap ocrInput = frame;
-            float scale = 1f;
-            if (frameWidth > OCR_MAX_WIDTH) {
-                int h = Math.max(1, Math.round(frameHeight * (OCR_MAX_WIDTH / (float) frameWidth)));
-                ocrInput = Bitmap.createScaledBitmap(frame, OCR_MAX_WIDTH, h, true);
-                scale = frameWidth / (float) OCR_MAX_WIDTH;
-            }
-            final Bitmap input = ocrInput;
-            final float toFrame = scale;
-            final long started = SystemClock.elapsedRealtime();
             refreshWordSettings();
-            recognizer.process(InputImage.fromBitmap(input, 0))
-                    .addOnSuccessListener(text -> {
-                        // The parent app lists flagged messages; never flag or blur its own alert screens.
-                        if (text.getText().contains("ScamGuard Parent")) {
-                            parentScreenUntil = SystemClock.elapsedRealtime() + 4000;
-                            if (wordBlur != null) wordBlur.dismiss();
-                            return;
-                        }
-                        parentScreenUntil = 0;
-                        for (String message : MessageClusterer.cluster(text)) {
-                            inspectRecognizedText(message, frame);
-                        }
-                        updateWordPatches(text, toFrame, changed, frameWidth, frameHeight);
-                        Log.i("ScamGuardPerf", "ocr " + (SystemClock.elapsedRealtime() - started) + " ms");
-                    })
-                    .addOnCompleteListener(task -> {
-                        if (input != frame) input.recycle();
-                        frame.recycle();
-                        processing.set(false);
-                    });
-            bitmap = null;
+            int height = frame.getHeight();
+            int top = Math.max(0, dirtyFrom - READ_MARGIN), bottom = Math.min(height, dirtyTo + READ_MARGIN);
+            // The reader does one job at a time, so new rows go first; the slow full read waits until the screen rests.
+            if (fullOwedSince == 0 && !tiny) fullOwedSince = started;
+            boolean quick = blurBadWords && (bottom - top) * 2 < height
+                    && (fullOwedSince == 0 || started - fullOwedSince < FULL_READ_MAX_WAIT_MS);
+            if (quick) readPart(frame, frameNs, top, bottom); else readWhole(frame, frameNs);
         } catch (RuntimeException ignored) {
-            processing.set(false);
+            if (frame != null && !frame.isRecycled()) frame.recycle();
+            readingDone();
         } finally {
             image.close();
-            if (bitmap != null) bitmap.recycle();
+        }
+    }
+
+    private static final long SETTLE_MS = 500;
+    /** Frame that got a partial read and waits for its full one (worker thread only). */
+    private Bitmap settled;
+    private long settledNs;
+    private final Runnable readSettled = this::readSettledFrame;
+
+    private void readSettledFrame() {
+        Bitmap frame = settled;
+        settled = null;
+        if (frame == null) return;
+        // If a newer frame is already being read, that one takes over the duty of a full read.
+        if (stopped || !processing.compareAndSet(false, true)) frame.recycle();
+        else readWhole(frame, settledNs);
+    }
+
+    private void dropSettled() {
+        worker.removeCallbacks(readSettled);
+        if (settled != null) settled.recycle();
+        settled = null;
+    }
+
+    private static Bitmap forReading(Bitmap frame, int top, int bottom) {
+        float shrink = shrink(frame);
+        android.graphics.Matrix matrix = new android.graphics.Matrix();
+        matrix.setScale(shrink, shrink);
+        return Bitmap.createBitmap(frame, 0, top, frame.getWidth(), bottom - top, matrix, true);
+    }
+
+    private static float shrink(Bitmap frame) { return Math.min(1f, OCR_MAX_WIDTH / (float) frame.getWidth()); }
+
+    /** Quick lane: reads only rows top..bottom, and only looks for words to cover. */
+    private void readPart(Bitmap frame, long frameNs, int top, int bottom) {
+        final Bitmap input = forReading(frame, top, bottom);
+        recognizer.process(InputImage.fromBitmap(input, 0)).addOnCompleteListener(worker::post, task -> {
+            if (task.isSuccessful() && !stopped && SystemClock.elapsedRealtime() >= parentScreenUntil)
+                updateWordPatches(task.getResult(), 1 / shrink(frame), top, 0, 0, frameNs);
+            if (input != frame) input.recycle();
+            if (!stopped && fullOwedSince != 0) {
+                // Once the screen rests, read it whole so messages are judged complete.
+                dropSettled();
+                settled = frame;
+                settledNs = frameNs;
+                worker.postDelayed(readSettled, SETTLE_MS);
+            } else frame.recycle();
+            readingDone();
+        });
+    }
+
+    private static final int SLICES = 3;
+    /** Slices overlap by more than a long chat message, so every message is whole in at least one of them. */
+    private static final int SLICE_OVERLAP = 300;
+
+    /**
+     * Reads the whole screen for covers and message rules, in slices from top to bottom.
+     * Gives way as soon as something new appears, unless a whole read is overdue. Owns the frame.
+     */
+    private void readWhole(Bitmap frame, long frameNs) {
+        boolean overdue = fullOwedSince != 0 && SystemClock.elapsedRealtime() - fullOwedSince >= FULL_READ_MAX_WAIT_MS;
+        readSlice(frame, frameNs, 0, overdue, new java.util.LinkedHashSet<>());
+    }
+
+    /** Where the next whole read starts: an interrupted one is continued below the last slice that was read. */
+    private int firstSlice;
+
+    private void readSlice(Bitmap frame, long frameNs, int done, boolean overdue, java.util.Set<String> messages) {
+        final int slice = (firstSlice + done) % SLICES;
+        final int height = frame.getHeight(), step = height / SLICES;
+        final int top = Math.max(0, slice * step - SLICE_OVERLAP / 2), bottom = Math.min(height, (slice + 1) * step + SLICE_OVERLAP / 2);
+        Bitmap input = null;
+        try {
+            input = forReading(frame, top, bottom);
+            final Bitmap part = input;
+            recognizer.process(InputImage.fromBitmap(part, 0)).addOnCompleteListener(worker::post, task -> {
+                boolean goOn = !stopped && done + 1 < SLICES && (overdue || dirtyBottom < dirtyTop);
+                if (task.isSuccessful() && !stopped) {
+                    com.google.mlkit.vision.text.Text text = task.getResult();
+                    // The parent app lists flagged messages; never flag or blur its own alert screens.
+                    if (text.getText().contains("ScamGuard Parent")) {
+                        parentScreenUntil = SystemClock.elapsedRealtime() + 4000;
+                        mainHandler.post(() -> { if (wordBlur != null) wordBlur.dismiss(); });
+                        messages.clear();
+                        goOn = false;
+                        fullOwedSince = 0;
+                    } else {
+                        if (slice == 0) parentScreenUntil = 0;
+                        updateWordPatches(text, 1 / shrink(frame), top, slice * step, (slice + 1) * step, frameNs);
+                        messages.addAll(MessageClusterer.cluster(text));
+                        if (done + 1 == SLICES) fullOwedSince = 0;
+                    }
+                }
+                if (part != frame) part.recycle();
+                if (goOn) { readSlice(frame, frameNs, done + 1, overdue, messages); return; }
+                firstSlice = done + 1 == SLICES ? 0 : (slice + 1) % SLICES;
+                finishWhole(frame, messages);
+            });
+        } catch (RuntimeException closed) {
+            if (input != null && input != frame) input.recycle();
+            frame.recycle();
+            readingDone();
+        }
+    }
+
+    private void finishWhole(Bitmap frame, java.util.Set<String> messages) {
+        try {
+            if (stopped || SystemClock.elapsedRealtime() < parentScreenUntil) return;
+            for (String message : messages) inspectRecognizedText(message, frame);
+            scheduleImageSafetyCheck(frame);
+            // These are heavy; while a list is moving, leave the processor to the covers.
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastScrollAt < 400 && now - lastArabicAcceptedAt < 4_000) return;
+            scheduleArabicRecognition(frame);
+            rememberView(frame);
+        } catch (RuntimeException failure) {
+            Log.w("ScamGuard", "Could not check this frame", failure);
+        } finally {
+            frame.recycle();
+            readingDone();
         }
     }
 
@@ -547,34 +707,35 @@ public final class ScreenWatchService extends Service {
         } catch (Exception unlinked) { /* not linked: safe defaults */ }
     }
 
-    /** Blurs bad words: new matches get a patch, old patches stay while the text around them has not moved. */
-    private void updateWordPatches(com.google.mlkit.vision.text.Text text, float toFrame, boolean[] changed, int frameWidth, int frameHeight) {
-        if (stopped || wordBlur == null) return;
-        if (!blurBadWords) { wordBlur.dismiss(); return; }
-        java.util.List<android.graphics.Rect> found = new java.util.ArrayList<>();
+    /** Covers bad words; between OCR passes the covers follow the text through {@link #trackMotion}. */
+    private void updateWordPatches(com.google.mlkit.vision.text.Text text, float toFrame, int top, int judgeFrom, int judgeTo, long frameNs) {
+        java.util.List<WordBlurOverlay.Patch> found = new java.util.ArrayList<>(), lines = new java.util.ArrayList<>();
         for (com.google.mlkit.vision.text.Text.TextBlock block : text.getTextBlocks())
-            for (com.google.mlkit.vision.text.Text.Line line : block.getLines())
+            for (com.google.mlkit.vision.text.Text.Line line : block.getLines()) {
+                java.util.Set<String> context = new java.util.HashSet<>();
+                java.util.List<android.graphics.Rect> bad = new java.util.ArrayList<>();
                 for (com.google.mlkit.vision.text.Text.Element element : line.getElements()) {
                     android.graphics.Rect box = element.getBoundingBox();
-                    if (box == null || !ProfanityFilter.isBad(element.getText(), strictWords)) continue;
-                    int pad = Math.max(3, Math.round(box.height() * toFrame * 0.12f));
-                    found.add(new android.graphics.Rect(Math.round(box.left * toFrame) - pad, Math.round(box.top * toFrame) - pad,
-                            Math.round(box.right * toFrame) + pad, Math.round(box.bottom * toFrame) + pad));
+                    if (box != null && ProfanityFilter.isBad(element.getText(), strictWords)) {
+                        int pad = Math.max(3, Math.round(box.height() * toFrame * 0.12f));
+                        bad.add(toScreen(box, toFrame, top, pad));
+                    } else {
+                        String word = element.getText().toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}0-9]", "");
+                        if (word.length() >= 2) context.add(word);
+                    }
                 }
-        long now = SystemClock.elapsedRealtime();
-        java.util.List<WordBlurOverlay.Patch> patches = wordBlur.patches();
-        for (android.graphics.Rect rect : found) {
-            WordBlurOverlay.Patch hit = null;
-            for (WordBlurOverlay.Patch patch : patches) if (android.graphics.Rect.intersects(patch.rect, rect)) { hit = patch; break; }
-            if (hit != null) { hit.rect.union(rect); hit.lastSeen = now; } else patches.add(new WordBlurOverlay.Patch(rect, now));
-        }
-        java.util.Iterator<WordBlurOverlay.Patch> iterator = patches.iterator();
-        while (iterator.hasNext()) {
-            WordBlurOverlay.Patch patch = iterator.next();
-            if (patch.lastSeen == now) continue;
-            if (now - patch.lastSeen > 30_000 || !FrameSignature.ringStable(changed, patch.rect, frameWidth, frameHeight)) iterator.remove();
-        }
-        wordBlur.refresh(captureWidth, captureHeight);
+                for (android.graphics.Rect rect : bad) found.add(new WordBlurOverlay.Patch(rect, context, 0));
+                if (line.getBoundingBox() != null) lines.add(new WordBlurOverlay.Patch(toScreen(line.getBoundingBox(), toFrame, top, 0), context, 0));
+            }
+        mainHandler.post(() -> {
+            if (stopped || wordBlur == null) return;
+            if (blurBadWords) wordBlur.onRead(found, lines, judgeFrom, judgeTo, frameNs, captureWidth, captureHeight); else wordBlur.dismiss();
+        });
+    }
+
+    private static android.graphics.Rect toScreen(android.graphics.Rect box, float scale, int top, int pad) {
+        return new android.graphics.Rect(Math.round(box.left * scale) - pad, top + Math.round(box.top * scale) - pad,
+                Math.round(box.right * scale) + pad, top + Math.round(box.bottom * scale) + pad);
     }
 
     private void inspectRecognizedText(String message, Bitmap frame) {
@@ -734,6 +895,7 @@ public final class ScreenWatchService extends Service {
         releaseLiveDisplay();
         if (virtualDisplay != null) { virtualDisplay.release(); virtualDisplay = null; }
         if (imageReader != null) { imageReader.close(); imageReader = null; }
+        if (trackThread != null) trackThread.quitSafely();
         if (projection != null) { MediaProjection old = projection; projection = null; old.stop(); }
         if (recognizer != null) { recognizer.close(); recognizer = null; }
         Handler arabicHandler = arabicWorker;

@@ -90,7 +90,7 @@ Honest limits of this prototype:
 - Parent push notifications only fire while the parent app is open; there is no cloud push.
 - Web demo detection is an English-only Python port (`pc-dashboard/detector.py`).
 
-Tests: `sh app/src/test/run-scam-detector-tests.sh` (80 checks) and `python3 -I -m unittest discover -s pc-dashboard/tests`.
+Tests: `sh app/src/test/run-scam-detector-tests.sh` (147 checks) and `python3 -I -m unittest discover -s pc-dashboard/tests`.
 
 ## Privacy and prototype limits
 
