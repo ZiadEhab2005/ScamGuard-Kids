@@ -51,8 +51,10 @@ iframe{width:100%;height:100%;border:0;border-radius:14px;background:#f3f7f6}.ri
   <input type="text" id="custom" placeholder="Type any message from a stranger, press Enter">
   <div style="margin-top:8px"><span class="lab">Websites</span><br><button class="btn" data-u="xvideos.com">Adult site</button><button class="btn" data-u="http://paypa1-login.com/verify">Fake PayPal</button><button class="btn" data-u="wikipedia.org">Safe site</button></div></div>
  <div class="ctl"><div class="lab">Child app link</div><small id="linkNote">Simulator is auto-paired to the hub. A real phone can pair too using the Link devices tab.</small></div></div>
-<div class="right"><div class="lab">Parent app (web console — same API as the Android parent app)</div><iframe id="parent" title="Parent console"></iframe></div></div>
+<div class="right"><div class="lab" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="mWhat">Parent app</span><span style="flex:1"></span><input id="mAddr" placeholder="Parent phone address" style="width:190px"><input id="mCode" placeholder="Viewer code" inputmode="numeric" style="width:110px"><button class="btn alt" id="mGo">Show parent phone</button></div><iframe id="parent" title="Parent console"></iframe></div></div>
 <script>
+async function mirrorState(){const j=await(await fetch("/api/demo/mirror",{headers:PH})).json();mirrorOn=j.on;$("mWhat").textContent=j.on?"Parent phone, live from "+j.address:"Parent app";$("mAddr").hidden=$("mCode").hidden=j.on;$("mGo").textContent=j.on?"Disconnect parent phone":"Show parent phone"}
+let mirrorOn=false;document.getElementById("mGo").onclick=async()=>{const r=await fetch("/api/demo/mirror",{method:"POST",headers:PH,body:JSON.stringify(mirrorOn?{off:true}:{address:$("mAddr").value,code:$("mCode").value})});const j=await r.json();$("mCode").value="";if(r.ok){await mirrorState();$("parent").src=$("parent").src}else $("mWhat").textContent=j.error};
 const KEY="__CONSOLE_TOKEN__",PH={"X-Parent-Key":KEY,"Content-Type":"application/json"};let CH=null;
 const $=id=>document.getElementById(id);
 const post=(p,b,h)=>fetch(p,{method:"POST",headers:h,body:JSON.stringify(b||{})}).then(r=>r.json());
@@ -104,7 +106,7 @@ async function tick(){const speed=+$("speed").value;if(state&&!state.locked){use
  if(state.locked){const t=reasons[state.reason]||["Locked",""];$("lockTitle").textContent=t[0];$("lockWhy").textContent=t[1];$("lock").style.display="flex"}else{$("lock").style.display="none";$("lockMsg").textContent=""}
  const d=new Date();$("clock").textContent=d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});await checkReply()}
 (async()=>{const r=await post("/api/demo/child-token",{},PH);CH={Authorization:"Bearer "+r.token,"Content-Type":"application/json"};
- $("parent").src="/console/"+KEY;bubble("Hi! Pick a scenario below, or type a message from a stranger.","sys");setInterval(()=>tick().catch(()=>$("net").textContent="hub unreachable"),1000);tick()})();
+ $("parent").src="/console/"+KEY;mirrorState();bubble("Hi! Pick a scenario below, or type a message from a stranger.","sys");setInterval(()=>tick().catch(()=>$("net").textContent="hub unreachable"),1000);tick()})();
 
 let mode="auto",verR="-1",busyR=false;
 function setMode(m){mode=m;$("realPhone").style.display=m==="real"?"flex":"none";$("phone").style.display=m==="real"?"none":"flex";

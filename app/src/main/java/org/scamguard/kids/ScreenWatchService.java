@@ -862,14 +862,14 @@ public final class ScreenWatchService extends Service {
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentTitle("ScamGuard screen check is on")
                 .setContentText(PcLiveView.isSharing(this)
-                        ? "Your screen is being shared with your PC."
+                        ? "Your parent can see your screen now."
                         : "Tap Stop anytime to end it.")
                 .setOngoing(true).setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .addAction(android.R.drawable.ic_media_pause, "Stop check", stopPending);
         if (PcLiveView.isSharing(this)) {
             Intent stopPcView = new Intent(this, ScreenWatchService.class).setAction(ACTION_STOP_PC_VIEW);
             PendingIntent stopPcPending = PendingIntent.getService(this, 3, stopPcView, pendingFlags());
-            notification.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop PC view", stopPcPending);
+            notification.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop showing", stopPcPending);
         }
         return notification.build();
     }

@@ -113,8 +113,14 @@ public final class GuardService extends Service {
         if (usageTick) places.send();
         if (screenOn || awake.isHeld()) {
             HubClient.sync(this, result -> {
-                if (result == null) { if (screenOn()) applyRules(null); return; }
+                if (result == null) {
+                    if (++missed % 5 == 0) PcLiveView.findParentAgain(this);
+                    if (screenOn()) applyRules(null);
+                    return;
+                }
+                missed = 0;
                 if (result.optBoolean("unlinked")) { PcLiveView.disconnect(this); stopSelf(); return; }
+                AlertOutbox.flush(this);
                 listening.onAsked(result.optInt("listenSeconds"));
                 if (!screenOn()) return;
                 lock.onTimeRequests(result.optJSONArray("timeRequests"));
@@ -151,10 +157,10 @@ public final class GuardService extends Service {
                         PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0))).build());
     }
 
-    private int idleTicks;
+    private int idleTicks, missed;
     private long lastNudge;
 
-    /** Uses fresh rules when the hub answered, else the last ones it sent (so the limit still holds offline). */
+    /** Uses fresh rules when the parent's phone answered, else the last ones it sent (so the limit still holds offline). */
     private void applyRules(@Nullable JSONObject sync) {
         SharedPreferences prefs = prefs(this);
         if (sync != null) {

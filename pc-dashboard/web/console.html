@@ -103,7 +103,7 @@ $("lockBtn").onclick=()=>api("POST","/api/parent/policy",{locked:!ov.policy.lock
 $("resetUse").onclick=()=>api("POST","/api/parent/usage-reset",{}).then(poll);
 $("newCodes").onclick=()=>api("POST","/api/parent/codes",{}).then(c=>{$("cCode").textContent=c.childCode;$("pCode").textContent=c.parentCode});
 function badge(id,n){$(id).hidden=!n;$(id).textContent=n}
-async function poll(){try{ov=await api("GET","/api/parent/overview")}catch(_){$("childState").textContent="Hub unavailable";$("dot").className="dot";return}
+async function poll(){try{ov=await api("GET","/api/parent/overview")}catch(_){$("childState").textContent="Parent app out of reach";$("dot").className="dot";return}
  $("dot").className="dot"+(ov.child.online?" on":"");$("childState").textContent=ov.child.online?"Child phone online":ov.child.devices.length?"Child phone offline":"No child phone linked";
  $("watchWarn").hidden=!(ov.child.online&&ov.child.watching===false);$("devices").textContent=ov.child.devices.join(", ")||"none";badge("bAlerts",ov.counts.unread);badge("bApprovals",ov.counts.pendingReplies+ov.counts.pendingTime);
  renderAlerts();renderApprovals();renderControls();document.title=(ov.counts.pendingReplies?"(!) ":"")+"ScamGuard Parent Console"}

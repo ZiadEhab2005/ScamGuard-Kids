@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 import detector
 from hub import Hub
+from mirror import Mirror
 from places import AUDIO_RATE, Listening, Places
 
 WEB = Path(__file__).with_name("web")
@@ -31,6 +32,7 @@ STALE_AFTER_SECONDS = 6
 HUB = Hub()
 PLACES = Places()
 LISTENING = Listening()
+MIRROR = Mirror()
 live = {"frame": None, "at": 0.0, "version": 0}
 live_cond = threading.Condition()
 
@@ -96,6 +98,16 @@ class Handler(BaseHTTPRequestHandler):
         key = self.headers.get("X-Parent-Key", "") or self.headers.get("X-Dashboard-Key", "")
         return bool(key) and HUB.is_parent(key)
 
+    def mirrored(self, method: str, path: str) -> bool:
+        """The presenter page (and only it) looks at the real parent phone while one is connected."""
+        if not MIRROR.on or path in ("/api/parent/pair", "/api/parent/codes") or not (path.startswith("/api/parent/") or path == "/api/status"):
+            return False
+        key = path.rsplit("/", 1)[1] if path.startswith("/api/parent/stream/") else self.headers.get("X-Parent-Key", "")
+        if not hmac.compare_digest(key.encode(), HUB.console_token.encode()):
+            return False
+        MIRROR.forward(self, method, path, self.rfile.read() if method == "POST" and int(self.headers.get("Content-Length", "0")) > 0 else None)
+        return True
+
     # ---- GET ------------------------------------------------------------------------------
     def do_GET(self) -> None:
         path = urlparse(self.path).path
@@ -104,6 +116,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.page("console.html")
         if path == f"/demo/{token}" and HUB.demo:
             return self.page("demo.html")
+        if path == "/api/demo/mirror":
+            return self.send_json(200, {"on": MIRROR.on, "address": MIRROR.url}) if HUB.demo and self.parent_ok() else self.deny(403)
+        if self.mirrored("GET", path):
+            return
         if path == "/api/parent/overview":
             return self.send_json(200, HUB.overview() | {"live": self.live_info(), "listening": LISTENING.state()["hearing"]}) if self.parent_ok() else self.deny(403)
         m = re.fullmatch(r"/api/parent/events/(\d+)/snapshot", path)
@@ -292,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/parent/") or path.startswith("/api/demo/"):
             if not self.parent_ok():
                 return self.deny(403)
+            if self.mirrored("POST", path):
+                return
             return self.parent_post(path)
         self.deny(404)
 
@@ -352,6 +370,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, result) if result else self.send_json(409, {"error": "unknown, already decided or expired"})
         if HUB.demo and path == "/api/demo/child-token":
             return self.send_json(200, {"token": HUB.add_demo_child("Demo phone (simulator)")})
+        if HUB.demo and path == "/api/demo/mirror":
+            if body.get("off"):
+                MIRROR.disconnect()
+                return self.send_json(200, {"on": False})
+            problem = MIRROR.connect(body.get("address"), body.get("code"))
+            return self.send_json(400, {"error": problem}) if problem else self.send_json(200, {"on": True})
         if HUB.demo and path == "/api/demo/analyze":
             text = body.get("text", "")
             return self.send_json(200, {"finding": detector.inspect_text(text) if isinstance(text, str) else None})
@@ -382,6 +406,7 @@ def main() -> None:
     state = Path.home() / ".cache" / "scamguard-hub-state.json"
     state.parent.mkdir(parents=True, exist_ok=True)
     HUB.enable_persistence(str(state))
+    MIRROR.enable_persistence(str(state.with_name("scamguard-parent-phone.json")))
     PLACES.enable_persistence(str(state.with_name("scamguard-places.json")))
     server = ThreadingHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
     server.daemon_threads = True

@@ -81,10 +81,10 @@ public final class ParentControlsActivity extends Activity {
         linkStatus = text("", 17, INK, true);
         link.addView(linkStatus);
         link.addView(text("Your parent sees alerts (with a snapshot of the flagged message or website, blurred for adult content) and sets your screen time. You can always see this here.", 14, MUTED, false));
-        addressInput = input("Hub address", PcLiveView.hubUrl(this), InputType.TYPE_TEXT_VARIATION_URI);
-        link.addView(addressInput, wrap());
+        addressInput = input("Address (only if your parent's phone isn't found)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         codeInput = input("8-digit code from your parent", "", InputType.TYPE_CLASS_NUMBER);
         link.addView(codeInput, wrap());
+        link.addView(addressInput, wrap());
         linkButton = button("Link to parent", TEAL, Color.WHITE);
         linkButton.setOnClickListener(v -> pair());
         link.addView(linkButton, wrap());
@@ -137,6 +137,7 @@ public final class ParentControlsActivity extends Activity {
         });
         reply.addView(copyButton, wrap());
         root.addView(reply, section());
+        MainActivity.keepOffSystemBars(scroll);
         setContentView(scroll);
     }
 
@@ -158,11 +159,14 @@ public final class ParentControlsActivity extends Activity {
     }
 
     private void pair() {
-        if (!PcLiveView.setHubUrl(this, addressInput.getText().toString())) { linkStatus.setText("That address doesn't look right."); return; }
-        PcLiveView.pair(this, codeInput.getText().toString(), (ok, message) -> {
-            if (ok) { PcLiveView.setParentLinked(this, true); codeInput.setText(""); GuardService.start(this); }
-            linkStatus.setText(ok ? "Linked to your parent." : "Couldn't link. Check the address and code.");
+        linkStatus.setText("Looking for your parent's phone…");
+        linkButton.setEnabled(false);
+        PcLiveView.pair(this, addressInput.getText().toString(), codeInput.getText().toString(), (ok, message) -> {
+            if (ok) { codeInput.setText(""); addressInput.setText(""); GuardService.start(this); }
+            if (isFinishing()) return;
+            linkButton.setEnabled(true);
             refresh();
+            if (!ok) linkStatus.setText(message);
         });
     }
 

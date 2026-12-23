@@ -17,11 +17,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Sends explicitly approved, low-resolution live frames through an ADB USB tunnel. */
+/** The link to the parent's phone, and the live screen the child chose to show there. */
 final class PcLiveView {
     private static final String PREFS = "pc_live_view";
     private static final String TOKEN = "session_token";
     private static final String SHARING = "sharing";
+    private static final String PARENT_ID = "parent_id";
     static final String DEFAULT_HUB_URL = "http://127.0.0.1:8766";
     private static final String HUB_URL_KEY = "hub_url";
     private static volatile String hubUrl = DEFAULT_HUB_URL;
@@ -36,23 +37,19 @@ final class PcLiveView {
 
     interface PairCallback { void complete(boolean success, String message); }
 
-    /** Hub address (loopback via adb reverse by default, or a LAN address the parent typed in). */
+    /** Where the parent's phone answers. */
     static String hubUrl(Context context) {
         prefs(context);
         return hubUrl;
     }
 
-    static boolean setHubUrl(Context context, String raw) {
-        String url = raw == null ? "" : raw.trim().replaceAll("/+$", "");
-        if (!url.matches("https?://[A-Za-z0-9.\\-]+(:\\d{2,5})?")) return false;
-        prefs(context).edit().putString(HUB_URL_KEY, url).apply();
-        hubUrl = url;
-        return true;
+    private static String cleanUrl(String raw) {
+        String url = raw.trim().replaceAll("/+$", "");
+        if (!url.startsWith("http")) url = "http://" + url;
+        return url.matches("https?://[A-Za-z0-9.\\-]+(:\\d{2,5})?") ? url : null;
     }
 
-    /** Parent monitoring is separate from the PC live view: pairing a PC alone never starts it. */
     static boolean isParentLinked(Context context) { return isPaired(context) && prefs(context).getBoolean("parent_linked", false); }
-    static void setParentLinked(Context context, boolean linked) { prefs(context).edit().putBoolean("parent_linked", linked).apply(); }
 
     static String token(Context context) { return prefs(context).getString(TOKEN, ""); }
 
@@ -72,43 +69,91 @@ final class PcLiveView {
 
     static void disconnect(Context context) {
         setSharing(context, false);
-        prefs(context).edit().remove(TOKEN).putBoolean("parent_linked", false).apply();
+        prefs(context).edit().remove(TOKEN).remove(PARENT_ID).putBoolean("parent_linked", false).apply();
+        AlertOutbox.clear(context);
     }
 
-    static void pair(Context context, String code, PairCallback callback) {
+    /** With an empty address, looks for the parent's phone on this Wi-Fi first. */
+    static void pair(Context context, String address, String code, PairCallback callback) {
         Context app = context.getApplicationContext();
+        String digits = code.replaceAll("\\D", "");
+        if (digits.length() != 8) { callback.complete(false, "Type the 8-digit code from your parent's app."); return; }
+        if (!address.trim().isEmpty()) {
+            String url = cleanUrl(address);
+            if (url == null) callback.complete(false, "That address doesn't look right.");
+            else tryPair(app, java.util.Collections.singletonList(url), digits, callback);
+            return;
+        }
+        ParentFinder.find(app, "", found -> {
+            if (found.isEmpty()) callback.complete(false, "Couldn't find your parent's phone. Put both phones on the same Wi-Fi, or type the address shown in your parent's app.");
+            else tryPair(app, new java.util.ArrayList<>(found.values()), digits, callback);
+        });
+    }
+
+    private static void tryPair(Context app, java.util.List<String> urls, String code, PairCallback callback) {
         IO.execute(() -> {
-            HttpURLConnection connection = null;
-            String token = "";
-            try {
-                JSONObject payload = new JSONObject().put("code", code.trim());
-                connection = (HttpURLConnection) new URL(hubUrl + "/api/pair").openConnection();
+            boolean answered = false;
+            for (String url : urls) {
+                try {
+                    JSONObject reply = exchange(url + "/api/pair", new JSONObject().put("code", code));
+                    answered = true;
+                    String token = reply == null ? "" : reply.optString("token");
+                    if (token.isEmpty()) continue;
+                    prefs(app).edit().putString(HUB_URL_KEY, url).putString(TOKEN, token).putString(PARENT_ID, reply.optString("id"))
+                            .putBoolean(SHARING, false).putBoolean("parent_linked", true).commit();
+                    hubUrl = url;
+                    MAIN.post(() -> callback.complete(true, "Linked to your parent."));
+                    return;
+                } catch (Exception outOfReach) { /* try the next one */ }
+            }
+            String why = answered ? "That code didn't work. Ask your parent for a new one." : "Couldn't reach your parent's phone. Are both on the same Wi-Fi?";
+            MAIN.post(() -> callback.complete(false, why));
+        });
+    }
+
+    /** JSON POST, or GET without a body. Null when the other side refused; throws when it could not be reached. */
+    private static JSONObject exchange(String url, JSONObject body) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            connection.setConnectTimeout(3_000);
+            connection.setReadTimeout(3_000);
+            if (body != null) {
                 connection.setRequestMethod("POST");
-                connection.setConnectTimeout(2_000);
-                connection.setReadTimeout(2_000);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
-                try (OutputStream output = connection.getOutputStream()) { output.write(body); }
-                if (connection.getResponseCode() == 200) {
-                    try (java.io.InputStream input = connection.getInputStream();
-                         ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                        byte[] buffer = new byte[512];
-                        int read;
-                        while ((read = input.read(buffer)) != -1) bytes.write(buffer, 0, read);
-                        token = new JSONObject(bytes.toString("UTF-8")).optString("token", "");
-                    }
-                }
-            } catch (Exception ignored) {
-                // Keep pairing failures child-friendly; the local host may not be running yet.
-            } finally {
-                if (connection != null) connection.disconnect();
+                try (OutputStream output = connection.getOutputStream()) { output.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
             }
-            boolean success = !token.isEmpty();
-            if (success) prefs(app).edit().putString(TOKEN, token).putBoolean(SHARING, false).apply();
-            String result = success ? "This PC is connected." : "Could not connect. Check the PC page and code.";
-            boolean paired = success;
-            MAIN.post(() -> callback.complete(paired, result));
+            if (connection.getResponseCode() != 200) return null;
+            try (java.io.InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[512];
+                for (int read; (read = input.read(buffer)) != -1 && bytes.size() < 20_000; ) bytes.write(buffer, 0, read);
+                return new JSONObject(bytes.toString("UTF-8"));
+            }
+        } finally { connection.disconnect(); }
+    }
+
+    /** The parent's phone got a new Wi-Fi address: find it again. It must prove it knows our secret before it is sent to it. */
+    static void findParentAgain(Context context) {
+        Context app = context.getApplicationContext();
+        String id = prefs(app).getString(PARENT_ID, ""), token = token(app);
+        if (id.isEmpty() || token.isEmpty()) return;
+        ParentFinder.find(app, id, found -> {
+            String url = found.get(id);
+            if (url == null || url.equals(hubUrl)) return;
+            IO.execute(() -> {
+                try {
+                    byte[] raw = new byte[16];
+                    new java.security.SecureRandom().nextBytes(raw);
+                    String question = new java.math.BigInteger(1, raw).toString(16);
+                    JSONObject reply = exchange(url + "/api/prove/" + question, null);
+                    javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+                    mac.init(new javax.crypto.spec.SecretKeySpec(token.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+                    String expected = String.format("%064x", new java.math.BigInteger(1, mac.doFinal(question.getBytes(StandardCharsets.UTF_8))));
+                    if (reply == null || !expected.equals(reply.optString("proof")) || !token.equals(token(app))) return;
+                    prefs(app).edit().putString(HUB_URL_KEY, url).commit();
+                    hubUrl = url;
+                } catch (Exception notThere) { /* the next failed sync looks again */ }
+            });
         });
     }
 
@@ -183,7 +228,7 @@ final class PcLiveView {
                 connection.setRequestProperty("Authorization", "Bearer " + token);
                 try (OutputStream output = connection.getOutputStream()) { output.write(jpeg); }
                 int status = connection.getResponseCode();
-                if (status == 401) setSharing(context, false);
+                if (status == 401 && token.equals(token(context))) setSharing(context, false);
                 android.util.Log.i("ScamGuardPerf", "live encode " + (t1 - t0) + " ms, upload " + (SystemClock.elapsedRealtime() - t1) + " ms");
             } catch (Exception ignored) {
                 // Offline host: skip the frame. Never queue it for later delivery.
@@ -216,7 +261,7 @@ final class PcLiveView {
                 connection.setConnectTimeout(1_000);
                 connection.setReadTimeout(1_000);
                 connection.setRequestProperty("Authorization", "Bearer " + token);
-                if (connection.getResponseCode() == 401) setSharing(context, false);
+                if (connection.getResponseCode() == 401 && token.equals(token(context))) setSharing(context, false);
             } catch (Exception ignored) {
                 // The host expires old frames if the phone or USB link goes away.
             } finally {
@@ -241,7 +286,7 @@ final class PcLiveView {
             connection.setRequestProperty("Authorization", "Bearer " + token);
             connection.getResponseCode();
         } catch (Exception ignored) {
-            // The frame expires automatically if the PC is closed or disconnected.
+            // The frame expires automatically if the connection is gone.
         } finally {
             if (connection != null) connection.disconnect();
         }

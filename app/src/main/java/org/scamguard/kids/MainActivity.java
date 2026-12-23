@@ -199,15 +199,15 @@ public final class MainActivity extends Activity {
         root.addView(privacy, sectionMargin());
 
         LinearLayout pcView = card();
-        pcView.addView(text("View screen on your PC", 20, INK, true));
-        pcView.addView(text("Your screen is shared live only after you turn it on. Your PC page does not save screenshots. Stop anytime.", 15, MUTED, false));
-        pcViewStatus = text("Connect your PC over USB to set it up.", 14, MUTED, false);
+        pcView.addView(text("Show your screen to your parent", 20, INK, true));
+        pcView.addView(text("Your parent sees your screen live only after you turn it on. It is not recorded. Stop anytime.", 15, MUTED, false));
+        pcViewStatus = text("Link with your parent first.", 14, MUTED, false);
         pcViewStatus.setPadding(0, dp(10), 0, dp(4));
         pcView.addView(pcViewStatus);
-        pcPairButton = button("Connect this PC", 0xFFE5EFEC, INK);
-        pcPairButton.setOnClickListener(v -> showPcPairingDialog());
+        pcPairButton = button("Open parent link", 0xFFE5EFEC, INK);
+        pcPairButton.setOnClickListener(v -> startActivity(new Intent(this, ParentControlsActivity.class)));
         pcView.addView(pcPairButton, matchWrap());
-        pcShareButton = button("Show screen on PC", TEAL, 0xFFFFFFFF);
+        pcShareButton = button("Show my screen to my parent", TEAL, 0xFFFFFFFF);
         pcShareButton.setOnClickListener(v -> requestPcLiveView());
         pcView.addView(pcShareButton, sectionMargin());
         root.addView(pcView, sectionMargin());
@@ -240,6 +240,7 @@ public final class MainActivity extends Activity {
         sampleAiResult = text("Your message stays on this phone.", 14, MUTED, false);
         sampleAiResult.setPadding(0, dp(4), 0, dp(8));
         root.addView(sampleAiResult, sectionMargin());
+        keepOffSystemBars(scroll);
         setContentView(scroll);
     }
 
@@ -265,7 +266,7 @@ public final class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Start screen check?")
                 .setMessage(shareWithPc
-                        ? "ScamGuard will check your screen and show it live on your paired PC. Your PC host does not save screenshots. You can stop sharing from the app or the phone notification. Android will ask before capture starts."
+                        ? "ScamGuard will check your screen and show it live to your parent. It is not recorded. You can stop sharing from the app or the phone notification. Android will ask before capture starts."
                         : "ScamGuard checks words and pictures on your screen and blurs possible nudity. Your screen is checked on this phone and nothing is saved there. If you linked a parent, alerts go to them with a snapshot of what was flagged (adult pictures are blurred first). Android will ask before screen sharing. It can miss things or make mistakes. You can stop anytime.")
                 .setNegativeButton("Not now", (dialog, which) -> pcShareAfterCapture = false)
                 .setPositiveButton("Continue", (dialog, which) -> {
@@ -297,40 +298,20 @@ public final class MainActivity extends Activity {
         refreshPcViewControls();
     }
 
-    private void showPcPairingDialog() {
-        EditText codeInput = new EditText(this);
-        codeInput.setSingleLine(true);
-        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        codeInput.setHint("8-digit code from PC");
-        codeInput.setTextSize(20);
-        codeInput.setPadding(dp(16), dp(14), dp(16), dp(14));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Connect your PC")
-                .setMessage("Start the ScamGuard PC host, then enter its code. Keep the phone connected to this PC by USB.")
-                .setView(codeInput)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Connect", null)
-                .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String code = codeInput.getText().toString().trim();
-            if (!code.matches("[0-9]{8}")) {
-                codeInput.setError("Enter the 8-digit code from your PC");
-                return;
-            }
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            PcLiveView.pair(this, code, (success, message) -> {
-                if (isFinishing()) return;
-                if (dialog.isShowing()) dialog.dismiss();
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-                refreshPcViewControls();
-            });
-        }));
-        dialog.show();
+    /** Android 15+ draws apps behind the status and navigation bars; keep the content out from under them. */
+    static void keepOffSystemBars(View page) {
+        if (Build.VERSION.SDK_INT < 35) return;
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
     }
 
     private void requestPcLiveView() {
         if (!PcLiveView.isPaired(this)) {
-            showPcPairingDialog();
+            startActivity(new Intent(this, ParentControlsActivity.class));
             return;
         }
         if (PcLiveView.isSharing(this)) {
@@ -341,8 +322,8 @@ public final class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Show screen on PC?")
-                .setMessage("Your full screen will appear live on the paired PC while sharing is on. The PC page does not save it. You can stop here or from the phone notification.")
+                .setTitle("Show your screen to your parent?")
+                .setMessage("Your parent will see your full screen live while sharing is on. It is not recorded. You can stop here or from the phone notification.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Show screen", (dialog, which) -> {
                     if (watching) {
@@ -361,12 +342,12 @@ public final class MainActivity extends Activity {
         boolean paired = PcLiveView.isPaired(this);
         boolean sharing = paired && PcLiveView.isSharing(this) && watching;
         pcViewStatus.setText(sharing
-                ? "Your screen is live on this PC. Stop whenever you want."
-                : paired ? "PC paired. Your screen is not being shared."
-                : "Connect your PC over USB to set it up.");
-        pcPairButton.setText(paired ? "Pair a different PC" : "Connect this PC");
+                ? "Your parent can see your screen now. Stop whenever you want."
+                : paired ? "Linked. Your screen is not being shown."
+                : "Link with your parent first.");
+        pcPairButton.setVisibility(paired ? View.GONE : View.VISIBLE);
         pcShareButton.setEnabled(paired);
-        pcShareButton.setText(sharing ? "Stop PC view" : "Show screen on PC");
+        pcShareButton.setText(sharing ? "Stop showing my screen" : "Show my screen to my parent");
     }
 
     private void analyzeSample() {

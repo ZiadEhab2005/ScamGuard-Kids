@@ -1,15 +1,15 @@
 # ScamGuard Kids
 
-Final-year project: an Android safety app for children, a parent companion app, and a PC hub with a web console.
+Final-year project: an Android safety app for children, and a parent companion app. The two phones talk directly to each other; no computer or internet service is needed. A PC page exists only for presenting.
 
 ## Repository layout
 
 | Path | What it is |
 |---|---|
 | `app/` | Child app (`org.scamguard.kids`): on-device screen checking, warnings, blur, screen-time lock, Help |
-| `parent/` | Parent app (`org.scamguard.parent`): alerts with snapshots, live screen view, reply approvals, time and lock controls |
+| `parent/` | Parent app (`org.scamguard.parent`): the server the child phone links to, alerts with snapshots, live screen view, reply approvals, time and lock controls |
 | `demochat/` | Demo game-chat app (`org.scamguard.demochat`, "Blox Arena Chat") that posts random harmless and risky messages for demos |
-| `pc-dashboard/` | Python (stdlib only) hub, web console and demo stage; `tests/` has the hub unit tests |
+| `pc-dashboard/` | Presenter page (Python, stdlib only): simulator, and a live mirror of the real parent phone; `tests/` has its unit tests |
 | `demo-site/` | Fake game chat used for demos |
 | `landing/` | Presentation landing page (`index.html`, works offline) |
 | `third_party/` | Third-party model sources and licences |
@@ -19,12 +19,19 @@ Final-year project: an Android safety app for children, a parent companion app, 
 
 ```
 ./gradlew :app:assembleDebug :parent:assembleDebug     # both APKs
-./run-demo.sh                                          # start the hub and open the demo page
-cd pc-dashboard && python3 -m unittest discover -s tests   # hub tests
+./run-demo.sh                                          # presenter page (optional)
+cd pc-dashboard && python3 -m unittest discover -s tests   # presenter page tests
 bash app/src/test/run-scam-detector-tests.sh               # detector tests
+python3 parent/tests/test_phone_server.py                   # parent app server, on a USB-connected phone
 ```
 
-Phone to hub over USB: `adb reverse tcp:8766 tcp:8766`.
+## Link the two phones
+
+1. Put both phones on the same Wi-Fi or hotspot (one phone may be the hotspot). Some school and office networks stop phones from reaching each other; use a hotspot there.
+2. Parent app: tap **Show link code**.
+3. ScamGuard Kids: **Open parent link**, type the code, tap **Link to parent**. The parent's phone is found by itself; if not, type the address shown next to the code.
+
+When the parent phone's address changes later, the child app finds it again and checks that it is the same phone before sending anything.
 
 ---
 
@@ -50,47 +57,37 @@ The APK output is `app/build/outputs/apk/debug/app-debug.apk`. Install with `adb
 4. Notification warnings work without overlay access. To also show a dismissible warning over other apps, tap **Turn on pop-up warnings** in ScamGuard and grant Android's separate “display over other apps” permission.
 5. Stop from the app or the ongoing notification. Alerts remain on this phone until cleared. If you want an adult to see them, tap **Share redacted summary with an adult** and choose where to send it.
 
-## View the phone on your PC
+## Show the screen to the parent
 
-This optional feature sends a low-resolution live screen preview to a page on the connected PC. It starts only after the phone user taps **Show screen on PC** and approves Android's capture prompt. The phone keeps an ongoing notification with **Stop PC view**. By default the host binds only to PC loopback (`--lan` changes that), receives frames through the USB debugging tunnel, and keeps only the latest frame in memory.
-
-1. Connect the phone to this PC with USB debugging enabled.
-2. From this repository, run `python3 pc-dashboard/server.py`. Keep its terminal open. It prints a private dashboard link and an 8-digit pairing code.
-3. In another terminal, run `adb reverse tcp:8766 tcp:8766`.
-4. Open the printed dashboard link on this PC. In ScamGuard, tap **Connect this PC**, enter the code, then tap **Show screen on PC**.
-5. Stop sharing with **Stop PC view** on the phone or in its ongoing notification. Closing the PC host also ends the feed.
-
-The code works once for 10 minutes. Restarting the PC host creates a new code, so pair again. Frames are scaled to at most 600 pixels wide (JPEG q65) and sent at about 22 frames per second on a Galaxy A7 (measured in Chrome); the hub pushes each frame to the page as an MJPEG stream the moment it arrives. A small heartbeat keeps an unchanged screen marked live; locking the phone clears the preview, and unlocking resumes it. If the USB link drops, the host clears the frame within six seconds. Live view does not upload screen text or save streamed frames. Use this only on a PC you trust.
+Live view starts only after the child taps **Show my screen to my parent** and approves Android's capture prompt. The phone keeps an ongoing notification with **Stop showing**. Frames are scaled to at most 720 pixels wide, only the latest one is held in memory, and the picture disappears within six seconds if the connection drops.
 
 ## Age range
 
-ScamGuard Kids is designed for ages **5–17**, from when children typically start using their own device. The parent sets the child's age (the hub rejects anything outside 5–17); it picks starting rules (young 5–8: 60 min/day, bed 19:30; child 9–12: 90 min, 20:30; teen 13–17: 150 min, 22:00) and word-blur strictness (under 13 also blurs mild words). Every value stays editable. Age is a convenience profile, not age verification.
+ScamGuard Kids is designed for ages **5–17**, from when children typically start using their own device. The parent sets the child's age (anything outside 5–17 is rejected); it picks starting rules (young 5–8: 60 min/day, bed 19:30; child 9–12: 90 min, 20:30; teen 13–17: 150 min, 22:00) and word-blur strictness (under 13 also blurs mild words). Every value stays editable. Age is a convenience profile, not age verification.
 
-## Parent companion, hub and demo
+## Parent companion and presenter page
 
-Three pieces share one protocol (`pc-dashboard/`):
+- **Parent app** (`parent/`, no ML). `FamilyService` keeps a small server (`FamilyServer`, port 8777) running on the parent's phone, also while the app is closed and after a restart. It stores rules, alerts with pictures, requests and 7 days of places in the app's private folder. Every screen works from that, so rules can be changed while the child's phone is away; it picks them up when it reconnects. **Places** shows the live position, the last 24 hours, stops of the last 7 days, and lets the parent listen to the sound around the phone.
+- **Child app**: **Parent link** screen (link, today's time, ask for more time, **Reply check**; also in Android's Share menu). Alerts made while the parent is out of reach wait on the phone (up to 40) and arrive later with their original time.
+- **Presenter page** (`./run-demo.sh`, not needed by the apps): a simulated child next to the parent view. To show the real phones, open **Controls → Show this app on another screen** in the parent app and type its address and code into the page.
 
-- **Parent hub** (`pc-dashboard/server.py`, Python stdlib; alerts, pictures and sound stay in memory, pairings, rules and 7 days of places are kept in private files under `~/.cache`). Pairs devices with separate one-use codes, so a child token can never approve anything. Start it with `./run-demo.sh` (add `--also <address>` to accept phones on the PC's own hotspot, or `--lan` for every network).
-- **Parent Android app** (`parent/`, `org.scamguard.parent`, no ML). Pair, view alerts with snapshots, approve/deny flagged replies and extra-time requests, set the daily limit, bedtime, and lock now. **Places** shows the live position, the route of the last 24 hours, stops of the last 7 days, and lets the parent listen to the sound around the phone.
-- **Web console** (`/console/<token>`) is the same parent client in a browser, and **demo stage** (`/demo/<token>`) shows a simulated child phone next to it, so the whole flow can be presented without hardware. A real phone can pair at the same time.
+Child and parent have separate secret tokens from one-use codes, so a child token can never approve anything. Pictures of possible nudity and adult websites are blurred on the child's phone, and the parent app refuses unblurred ones.
 
 Bad words on screen are covered by solid patches over the exact words (a click-through overlay; Android cannot truly blur other apps). Possible nudity still gets a full-screen blurred cover. Unchanged screens skip OCR and OCR runs on a downscaled frame to stay fast.
 
-Child app: **Parent link** screen (pair, today's time, ask for more time, **Reply check**; also reachable via Android's Share menu). Flagged screen findings are uploaded with a snapshot; possible-nudity and adult-website snapshots are blurred on the phone before upload, and the hub refuses unblurred ones. New rules flag adult sites and look-alike/phishing links (`UrlSafety.java`).
-
-Run: `./run-demo.sh`, open the printed demo URL; `adb reverse tcp:8766 tcp:8766` for real phones; build with `./gradlew assembleDebug :parent:assembleDebug`.
+Links to adult and look-alike/phishing sites are flagged by `UrlSafety.java`.
 
 Honest limits of this prototype:
 
 - **Location and listening are off by default and never hidden.** They are switched on in the child app (Parent link) and need Android's permissions. Listening always buzzes and shows a red banner on the child's phone, lasts at most 5 minutes (the app asks for 2), and is not recorded. Recording people without their knowledge is illegal in many places; there is deliberately no hidden mode.
-- **Live position needs a connection to the hub.** Away from it, the phone stores up to 3,000 positions and sends them when it reconnects. Sharing keeps the phone awake, so it uses more battery, and Android's battery saver pauses positions while the screen is off (the parent app says so). Restarting the phone stops it until ScamGuard is opened again.
+- **The phones must be able to reach each other.** There is no internet relay, so when child and parent are in different places nothing arrives live. The child phone keeps the last rules, holds alerts, and stores up to 3,000 positions and sends them when it reconnects. Sharing keeps the phone awake, so it uses more battery, and Android's battery saver pauses positions while the screen is off (the parent app says so). Restarting the phone stops it until ScamGuard is opened again.
 - **Map streets are optional.** They come from OpenStreetMap after the parent agrees, which tells that server roughly which area is viewed. "Open in Maps" hands the position to the phone's maps app.
 - **Reply approval is a "reply check" step, not interception.** Android does not let a normal app read or hold back what is typed inside WhatsApp or other apps. The child pastes or shares the draft into ScamGuard; nothing is sent from other apps by ScamGuard. An unanswered request expires and counts as not approved.
 - **Screen-time limits are an overlay, not an OS lock.** The child can still stop the guard service or revoke overlay permission; strong enforcement needs Android Enterprise / device-owner or Family Link. The cover always offers "ask for more time" and an emergency-call button. Time is device-wide screen-on time counted while the service runs.
 - Text alerts send the full flagged message, unblurred, with the matched words, so the parent can judge the flag as Correct or Wrong. The answer is kept with the alert; it does not change the rules.
 - Snapshots of flagged text screens may contain other private text from that screen and go to the parent. The child sees this in the Parent link screen. Only adult/nudity images are blurred.
-- The hub is plain HTTP on loopback/LAN with bearer tokens; use `--lan` only on a network you trust. Data lives in memory and is lost when the hub stops.
-- Parent push notifications only fire while the parent app is open; there is no cloud push.
+- The link is plain HTTP with secret tokens. Someone on the same Wi-Fi with the right tools could read it, so use a home network or your own hotspot, not public Wi-Fi.
+- Alerts show as notifications while the parent app's background service runs. Some phones stop background apps to save power; the parent app offers to be exempted.
 - Web demo detection is an English-only Python port (`pc-dashboard/detector.py`).
 
 Tests: `sh app/src/test/run-scam-detector-tests.sh` (147 checks) and `python3 -I -m unittest discover -s pc-dashboard/tests`.
@@ -99,16 +96,16 @@ Tests: `sh app/src/test/run-scam-detector-tests.sh` (147 checks) and `python3 -I
 
 - Screen capture runs only after a person starts it and approves Android's prompt. Android displays the active capture indicator/notification, and the user can stop it.
 - The active, user-approved screen session can inspect visible text in any app shown on screen. Android may hide protected or obscured content, and OCR may not recognize some text.
-- OCR and matching run on-device. Frames and ordinary recognized text are held only in memory; the PC view and the optional parent link (alerts, and location or live sound if switched on) use network access only to the hub address (loopback via ADB reverse, or a LAN address the parent types in). The app does not send data to an internet server or save screenshots, transcripts, or safe chat on the phone; after a parent link, snapshots of flagged items are held by the hub in memory.
+- OCR and matching run on-device. Frames and ordinary recognized text are held only in memory; the optional parent link (alerts, live screen, and location or live sound if switched on) uses the network only to reach the parent's phone. The app does not send data to an internet server or save screenshots, transcripts, or safe chat on the phone; after a parent link, snapshots of flagged items are kept in the parent app's private storage, and wait in the child app's private storage until delivered.
 - Likely scam signals produce a notification and, when separately allowed, a dismissible overlay with a suggested next step. Android or another app may prevent that overlay from appearing. The overlay does not lock the screen or stop typing; a warning is a prompt to review, not a verdict or an automatic block.
-- The local alert list stores only a category, a brief reason, a generic redacted signal, and a timestamp. It does not store the message, sender, or source app. It reaches a parent only if the child has linked to a parent hub (see Parent companion below).
-- Without a parent link, sharing is manual through Android's chooser and includes only alert summaries. With a link, alerts go to the parent hub on the PC/LAN, never to an internet service.
+- The local alert list stores only a category, a brief reason, a generic redacted signal, and a timestamp. It does not store the message, sender, or source app. It reaches a parent only if the child has linked to a parent (see Parent companion below).
+- Without a parent link, sharing is manual through Android's chooser and includes only alert summaries. With a link, alerts go to the parent's phone, never to an internet service.
 - OCR checks ML Kit's text blocks and lines directly, reading new rows first and the whole screen once it rests; frame-to-frame scroll tracking moves the word covers with the text. Phone speed, animations, tiny text, and protected screens can still cause misses.
 - The active screen check uses deterministic rules for password, security-code, bank-detail, home-location, and intimate-image requests, plus urgent account links, prize-fee requests, suspicious investment promises, in-game trade patterns, and personal information. Rules can miss differently worded messages or flag harmless lookalikes.
-- ScamGuard does not analyze its own controls or saved-alert list while its app is in front, to avoid triggering itself; PC live view still shows that screen.
+- ScamGuard does not analyze its own controls or saved-alert list while its app is in front, to avoid triggering itself; the live view still shows that screen.
 - The AI model is used only by **Try a sample**; it does not classify captured screen text or automatically create alerts.
 - The bundled GLiClass-Edge model is a general English zero-shot text classifier, not a child-safety model. Its label score is relative to the labels shown, not a calibrated chance. It has not been evaluated for grooming or child-chat detection. It may miss harmful messages or flag harmless ones; talk to a trusted adult if something feels wrong.
-- This build does not include the proposal's trained MobileBERT model, calibrated child-safety thresholds, or cloud tier. The parent app is a prototype that talks to a PC hub, not a cloud service.
+- This build does not include the proposal's trained MobileBERT model, calibrated child-safety thresholds, or cloud tier. The parent app is a prototype that links two phones directly, not a cloud service.
 - Rules can miss harmful content or flag harmless content. This prototype is not a safety guarantee and should not be used as the only protection.
 
 Without a parent link, ScamGuard does not lock the phone, block another app, or remotely control a child's session. With a link, the parent's screen-time rules raise a full-screen cover (see limits below).

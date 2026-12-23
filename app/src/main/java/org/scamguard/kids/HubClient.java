@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Talks to the parent hub using the token from pairing. Does nothing until a parent has linked this phone. */
+/** Talks to the parent's phone using the token from pairing. Does nothing until a parent has linked this phone. */
 final class HubClient {
     interface Callback { void done(JSONObject result); }
 
@@ -58,7 +58,7 @@ final class HubClient {
                     .put("message", finding.message).put("terms", new org.json.JSONArray(ScamDetector.flaggedWords(finding)));
             if (jpeg != null && (blurred || !mustBlur(finding.category)))
                 body.put("snapshot", Base64.encodeToString(jpeg, Base64.NO_WRAP));
-            request(context, "POST", "/api/child/events", body, null);
+            AlertOutbox.add(context, body);
         } catch (Exception ignored) { }
     }
 
@@ -69,7 +69,7 @@ final class HubClient {
             JSONObject body = new JSONObject().put("kind", "message").put("category", "HELP_REQUEST")
                     .put("reason", "Your child asked for help").put("excerpt", brief).put("blurred", false);
             if (jpeg != null) body.put("snapshot", Base64.encodeToString(jpeg, Base64.NO_WRAP));
-            request(context, "POST", "/api/child/events", body, null);
+            AlertOutbox.add(context, body);
         } catch (Exception ignored) { }
     }
 
@@ -97,6 +97,26 @@ final class HubClient {
     static void requestMoreTime(Context context, int minutes, String note, Callback callback) {
         try { request(context, "POST", "/api/child/time-requests", new JSONObject().put("minutes", minutes).put("note", note), callback); }
         catch (Exception failed) { post(callback, null); }
+    }
+
+    /** Blocking send for the outbox; 0 means the parent's phone was out of reach. */
+    static int sendNow(Context context, String path, byte[] json) {
+        String token = PcLiveView.token(context);
+        if (token.isEmpty()) return 0;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(PcLiveView.hubUrl(context) + path).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(2_500);
+            connection.setReadTimeout(6_000);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(json.length);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            try (OutputStream out = connection.getOutputStream()) { out.write(json); }
+            return connection.getResponseCode();
+        } catch (Exception outOfReach) { return 0; }
+        finally { if (connection != null) connection.disconnect(); }
     }
 
     private static void post(Callback callback, JSONObject result) {
@@ -129,11 +149,11 @@ final class HubClient {
                         while ((read = in.read(buffer)) != -1) bytes.write(buffer, 0, read);
                         result = new JSONObject(bytes.toString("UTF-8"));
                     }
-                } else if (status == 401) {
+                } else if (status == 401 && token.equals(PcLiveView.token(app))) { // a late answer to an old link must not end a new one
                     result = new JSONObject().put("unlinked", true);
                 }
             } catch (Exception ignored) {
-                // Hub unreachable (USB unplugged, PC asleep): the phone keeps its last known rules.
+                // Parent's phone out of reach: this phone keeps its last known rules.
             } finally {
                 if (connection != null) connection.disconnect();
             }

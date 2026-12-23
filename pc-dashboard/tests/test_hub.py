@@ -125,6 +125,39 @@ class HubApi(unittest.TestCase):
         c.request("GET", "/api/status", headers=self.parent)
         r = c.getresponse(); r.read(); self.assertEqual(r.status, 200)
 
+    def test_presenter_page_mirrors_a_parent_phone(self):
+        # A second hub in its own process stands in for the parent app: both speak the same protocol.
+        import re, subprocess, socket
+        from mirror import Mirror
+        with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        with tempfile.TemporaryDirectory() as home:
+            phone = subprocess.Popen([sys.executable, "-u", server.__file__, "--port", str(port)], stdout=subprocess.PIPE, text=True, env={**os.environ, "HOME": home})
+            server.MIRROR = Mirror()
+            me = {"X-Parent-Key": server.HUB.console_token}
+            try:
+                text = ""
+                while "Parent pairing code" not in text: text += phone.stdout.readline()
+                child, viewer = re.findall(r": (\d{8})", text)
+                there = f"http://127.0.0.1:{port}"
+                C = {"Authorization": "Bearer " + call(there, "POST", "/api/pair", {"code": child})[1]["token"]}
+                self.assertEqual(call(self.base, "POST", "/api/demo/mirror", {"address": there, "code": "00000000"}, me)[0], 400)
+                self.assertEqual(call(self.base, "POST", "/api/demo/mirror", {"address": there, "code": viewer}, self.child)[0], 403)
+                self.assertEqual(call(self.base, "POST", "/api/demo/mirror", {"address": there, "code": viewer}, me)[0], 200)
+                ev = call(there, "POST", "/api/child/events", {"kind": "message", "category": "PII", "reason": "from the phone", "snapshot": B64}, C)[1]
+                self.assertEqual(call(self.base, "GET", "/api/parent/overview", None, me)[1]["events"][0]["reason"], "from the phone")
+                self.assertEqual(call(self.base, "GET", f"/api/parent/events/{ev['id']}/snapshot", None, me)[1], JPEG)
+                call(self.base, "POST", "/api/parent/policy", {"locked": True}, me)
+                self.assertTrue(call(there, "GET", "/api/child/sync", None, C)[1]["state"]["locked"])
+                urllib.request.urlopen(urllib.request.Request(there + "/api/frame", data=JPEG, headers={**C, "Content-Type": "image/jpeg"})).close()
+                with urllib.request.urlopen(self.base + "/api/parent/stream/" + server.HUB.console_token) as r: self.assertIn(b"image/jpeg", r.read(60))
+                self.assertNotEqual(call(self.base, "GET", "/api/parent/overview", None, self.parent)[1]["events"][:1], [ev], "other parents keep their own view")
+                phone.kill(); phone.wait()
+                self.assertEqual(call(self.base, "GET", "/api/parent/overview", None, me)[0], 503)
+                call(self.base, "POST", "/api/demo/mirror", {"off": True}, me)
+                self.assertEqual(call(self.base, "GET", "/api/parent/overview", None, me)[0], 200)
+            finally:
+                phone.kill(); phone.wait(); phone.stdout.close(); server.MIRROR = Mirror()
+
     def test_missing_tokens_are_rejected(self):
         self.assertEqual(call(self.base, "GET", "/api/parent/overview")[0], 403)
         self.assertEqual(call(self.base, "GET", "/api/child/sync")[0], 401)

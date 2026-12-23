@@ -33,7 +33,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Locale;
 
-/** ScamGuard Parent: pair with the hub, review alerts, watch the child's screen live, approve replies, set screen time. */
+/** ScamGuard Parent: link the child's phone, review alerts, watch the child's screen live, approve replies, set screen time. */
 public final class MainActivity extends Activity {
     private static final String[][] TABS = {{"alerts", "Alerts"}, {"live", "Live"}, {"approvals", "Approvals"}, {"controls", "Controls"}, {"places", "Places"}};
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -51,8 +51,10 @@ public final class MainActivity extends Activity {
     private final View[] navPills = new View[TABS.length];
     private String tab = "alerts", lastSig = "";
     private JSONObject overview;
-    private int lastUnread = -1, lastPending = -1, editedLimit = -1, frames, shownFps;
-    private boolean polling, livePaused;
+    private int editedLimit = -1, frames, shownFps;
+    private boolean polling, livePaused, linking;
+    private String linkCode = "";
+    private long linkCodeUntil;
     private long lastFrameAt;
     private LiveStream live;
 
@@ -60,9 +62,8 @@ public final class MainActivity extends Activity {
         @Override public void run() {
             if (!polling) return;
             api.get("/api/parent/overview", (status, json) -> {
-                if (status == 200 && json != null) { overview = json; render(); notifyIfNew(json); }
-                else if (status == 403) { showPairing("This phone is no longer linked. Pair again."); return; }
-                else if (headerStatus != null) { headerStatus.setText("Hub unreachable · retrying…"); statusDot.setBackground(ui.shape(Ui.AMBER, 8, 0)); }
+                if (status == 200 && json != null) { overview = json; render(); }
+                else if (headerStatus != null) { headerStatus.setText("Starting…"); statusDot.setBackground(ui.shape(Ui.AMBER, 8, 0)); FamilyService.start(MainActivity.this); }
             });
             main.postDelayed(this, 2_000);
         }
@@ -78,7 +79,7 @@ public final class MainActivity extends Activity {
             else { setChip("CONNECTING…", Ui.AMBER, Ui.AMBER_SOFT); }
             livePlaceholder.setVisibility(fresh && !livePaused ? View.GONE : (liveImage.getDrawable() == null ? View.VISIBLE : View.GONE));
             if (!fresh && !livePaused && liveImage.getDrawable() == null)
-                livePlaceholder.setText(overview != null && watching() ? "Waiting for the child's screen…" : "Screen check is off on the child's phone.\nAsk them to tap “Start screen check”, then “Show screen on PC”.");
+                livePlaceholder.setText(overview != null && watching() ? "Waiting for the child's screen…" : "Screen check is off on the child's phone.\nAsk them to tap “Start screen check”, then “Show my screen to my parent”.");
             main.postDelayed(this, 1_000);
         }
     };
@@ -89,12 +90,11 @@ public final class MainActivity extends Activity {
         api = new HubApi(this);
         getWindow().setStatusBarColor(Ui.TEAL_DARK);
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
-        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel("parent", "Child safety alerts", NotificationManager.IMPORTANCE_HIGH));
-        if (api.linked()) showMain(); else showPairing("");
+        FamilyService.start(this);
+        showMain();
     }
 
-    @Override protected void onResume() { super.onResume(); if (api.linked()) { startPolling(); updateLive(); if (places != null) places.setVisible(tab.equals("places")); } }
+    @Override protected void onResume() { super.onResume(); startPolling(); updateLive(); if (places != null) places.setVisible(tab.equals("places")); }
     @Override protected void onPause() { super.onPause(); polling = false; main.removeCallbacks(poll); stopLive(); if (places != null) places.setVisible(false); }
 
     private void startPolling() { if (polling) return; polling = true; main.post(poll); }
@@ -103,36 +103,41 @@ public final class MainActivity extends Activity {
         return child != null && child.optBoolean("online") && child.optBoolean("watching", true);
     }
 
-    // ---- pairing ------------------------------------------------------------------------
-    private void showPairing(String message) {
-        polling = false; stopLive();
-        if (places != null) { places.setVisible(false); places = null; }
-        getWindow().setStatusBarColor(Ui.TEAL_DARK);
-        LinearLayout root = ui.column();
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Ui.TEAL_DARK, Ui.TEAL}));
-        root.setPadding(ui.dp(24), ui.dp(60), ui.dp(24), ui.dp(24));
-        TextView logo = ui.text("🛡", 44, Color.WHITE, true);
-        root.addView(logo);
-        root.addView(ui.text("ScamGuard Parent", 30, Color.WHITE, true));
-        TextView sub = ui.text("See what your child sees, approve risky replies and set healthy limits.", 15, 0xFFD3EEEA, false);
-        sub.setPadding(0, ui.dp(4), 0, ui.dp(20));
-        root.addView(sub);
+    // ---- linking the child's phone ---------------------------------------------------------
+    /** Shown until a child phone is linked, and on request from Controls. The code is made only when asked for. */
+    private View linkCard() {
         LinearLayout card = ui.card();
-        card.addView(ui.text("Link this phone", 18, Ui.INK, true));
-        card.addView(ui.text("Open the parent hub on your PC and type the 8-digit parent code.", 14, Ui.MUTED, false));
-        TextView note = ui.text(message, 14, Ui.RED, false);
-        EditText address = ui.input("Hub address", api.url(), InputType.TYPE_TEXT_VARIATION_URI);
-        EditText code = ui.input("8-digit parent code from the hub", "", InputType.TYPE_CLASS_NUMBER);
-        card.addView(address, ui.wrap(12));
-        card.addView(code, ui.wrap(8));
-        card.addView(note, ui.wrap(6));
-        Button go = ui.button("Pair", Ui.TEAL, Color.WHITE);
-        go.setOnClickListener(v -> api.pair(address.getText().toString(), code.getText().toString(), (status, json) -> {
-            if (status == 200) showMain(); else note.setText(status == 0 ? "Can't reach the hub. Is it running (and adb reverse set)?" : "Wrong or expired code.");
+        card.addView(ui.text("Link your child's phone", 18, Ui.INK, true));
+        card.addView(ui.text("1. Put both phones on the same Wi-Fi or hotspot.\n2. On the child's phone open ScamGuard Kids → Parent link.\n3. Type this code there and tap “Link to parent”.", 14, Ui.MUTED, false), ui.wrap(6));
+        if (!linkCode.isEmpty() && SystemClock.elapsedRealtime() < linkCodeUntil) {
+            TextView code = ui.text(linkCode.substring(0, 4) + " " + linkCode.substring(4), 34, Ui.TEAL_DARK, true);
+            code.setGravity(Gravity.CENTER);
+            code.setPadding(0, ui.dp(12), 0, ui.dp(12));
+            code.setBackground(ui.shape(Ui.MINT, 14, 0));
+            card.addView(code, ui.wrap(12));
+            card.addView(ui.text("Works once, for 10 minutes.", 12, Ui.MUTED, false), ui.wrap(4));
+        }
+        java.util.List<String> addresses = FamilyService.addresses();
+        StringBuilder where = new StringBuilder(addresses.isEmpty() ? "This phone is not on Wi-Fi yet." : "If it isn't found, type this address:");
+        for (String a : addresses) where.append("\nhttp://").append(a).append(":").append(FamilyServer.PORT);
+        TextView at = ui.text(where.toString(), 13, Ui.MUTED, false);
+        at.setTextIsSelectable(true);
+        card.addView(at, ui.wrap(8));
+        Button make = ui.button(linkCode.isEmpty() ? "Show link code" : "New code", Ui.TEAL, Color.WHITE);
+        make.setOnClickListener(v -> api.post("/api/parent/codes", new JSONObject(), (status, json) -> {
+            if (status != 200 || json == null) return;
+            linkCode = json.optString("childCode");
+            linkCodeUntil = SystemClock.elapsedRealtime() + json.optLong("expiresInSeconds") * 1000;
+            try { overview.put("linkOpen", true); } catch (org.json.JSONException ignored) { }
+            rebuild();
         }));
-        card.addView(go, ui.wrap(8));
-        root.addView(card, ui.wrap(0));
-        setContentView(root);
+        card.addView(make, ui.wrap(10));
+        return card;
+    }
+
+    private boolean childLinked() {
+        JSONObject child = overview == null ? null : overview.optJSONObject("child");
+        return child != null && child.optJSONArray("devices") != null && child.optJSONArray("devices").length() > 0;
     }
 
     // ---- shell: header, content, bottom navigation ---------------------------------------
@@ -172,6 +177,15 @@ public final class MainActivity extends Activity {
         content.addView(places.view);
         page.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         page.addView(buildNav());
+        if (Build.VERSION.SDK_INT >= 35) page.setOnApplyWindowInsetsListener((v, insets) -> {
+            // Android 15+ draws apps behind the status and navigation bars; keep our text out from under them.
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+            android.graphics.Insets keyboard = insets.getInsets(android.view.WindowInsets.Type.ime());
+            header.setPadding(ui.dp(18), ui.dp(14) + bars.top, ui.dp(18), ui.dp(16));
+            nav.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6) + bars.bottom);
+            page.setPadding(0, 0, 0, Math.max(0, keyboard.bottom - bars.bottom));
+            return insets;
+        });
         setContentView(page);
         setTab(tab);
         startPolling();
@@ -185,9 +199,10 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < TABS.length; i++) {
             final String id = TABS[i][0];
             FrameLayout cell = new FrameLayout(this);
-            TextView label = ui.text(TABS[i][1], 13, Ui.MUTED, true);
+            TextView label = ui.text(TABS[i][1], 12, Ui.MUTED, true);
+            label.setSingleLine(true);
             label.setGravity(Gravity.CENTER);
-            label.setPadding(ui.dp(4), ui.dp(12), ui.dp(4), ui.dp(12));
+            label.setPadding(0, ui.dp(12), 0, ui.dp(12));
             cell.addView(label, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView badge = ui.text("", 10, Color.WHITE, true);
             badge.setPadding(ui.dp(6), ui.dp(1), ui.dp(6), ui.dp(1));
@@ -198,7 +213,7 @@ public final class MainActivity extends Activity {
             cell.addView(badge, bp);
             navLabels[i] = label; badges[i] = badge; navPills[i] = cell;
             cell.setOnClickListener(v -> { releaseFocus(); setTab(id); });
-            nav.addView(cell, ui.weight(3));
+            nav.addView(cell, ui.weight(1));
         }
         return nav;
     }
@@ -242,7 +257,7 @@ public final class MainActivity extends Activity {
         liveToggle = ui.button("Pause", Ui.MINT, Ui.TEAL_DARK);
         liveToggle.setOnClickListener(v -> { livePaused = !livePaused; liveToggle.setText(livePaused ? "Resume" : "Pause"); updateLive(); });
         panel.addView(liveToggle, ui.wrap(10));
-        TextView hint = ui.text("Live from the child's phone through the hub. Adult content is covered on the child's screen first.", 12, Ui.MUTED, false);
+        TextView hint = ui.text("Live from the child's phone. Adult content is covered on the child's screen first.", 12, Ui.MUTED, false);
         hint.setGravity(Gravity.CENTER);
         panel.addView(hint, ui.wrap(6));
         return panel;
@@ -252,10 +267,10 @@ public final class MainActivity extends Activity {
 
     private void updateLive() {
         main.removeCallbacks(liveTick);
-        if (tab.equals("live") && !livePaused && api.linked() && polling) {
+        if (tab.equals("live") && !livePaused && polling) {
             if (live == null) live = new LiveStream(api, new LiveStream.Listener() {
                 @Override public void frame(Bitmap bitmap) { lastFrameAt = SystemClock.elapsedRealtime(); frames++; liveImage.setImageBitmap(bitmap); }
-                @Override public void expired() { showPairing("This phone is no longer linked. Pair again."); }
+                @Override public void expired() { }
             });
             live.start();
         } else stopLive();
@@ -277,13 +292,15 @@ public final class MainActivity extends Activity {
         setBadge(2, counts.optInt("pendingReplies") + counts.optInt("pendingTime"));
         // The overview changes every poll (last-seen seconds); only rebuild the cards when something real changed.
         String sig;
-        try { JSONObject copy = new JSONObject(overview.toString()); copy.getJSONObject("child").remove("lastSeenSeconds"); sig = tab + editedLimit + copy; }
+        try { JSONObject copy = new JSONObject(overview.toString()); copy.getJSONObject("child").remove("lastSeenSeconds"); sig = tab + editedLimit + linking + linkCode + FamilyService.addresses() + copy; }
         catch (Exception e) { sig = String.valueOf(System.nanoTime()); }
         if (sig.equals(lastSig) || tab.equals("live") || tab.equals("places")) return;
         if (body.findFocus() instanceof EditText) return;  // don't rebuild while the parent is typing
         lastSig = sig;
         int y = scroll.getScrollY();
         body.removeAllViews();
+        if (childLinked() && !linkCode.isEmpty() && !overview.optBoolean("linkOpen")) { linking = false; linkCode = ""; } // the code was just used
+        if (!childLinked() || linking) body.addView(linkCard());
         if (tab.equals("alerts")) renderAlerts(); else if (tab.equals("approvals")) renderApprovals(); else renderControls();
         scroll.post(() -> scroll.scrollTo(0, y));
     }
@@ -300,6 +317,7 @@ public final class MainActivity extends Activity {
 
     private void renderAlerts() {
         JSONArray events = overview.optJSONArray("events");
+        if (events.length() == 0 && !childLinked()) return;
         if (events.length() == 0) { body.addView(empty("All quiet", "Flagged messages, websites and pictures show up here with a snapshot.")); return; }
         for (int i = 0; i < events.length(); i++) {
             JSONObject e = events.optJSONObject(i);
@@ -349,7 +367,7 @@ public final class MainActivity extends Activity {
                 seen.setOnClickListener(v -> api.post("/api/parent/events/" + e.optInt("id") + "/ack", new JSONObject(), (s, j) -> refreshNow()));
                 card.addView(seen, ui.wrap(10));
             }
-            body.addView(card, ui.wrap(i == 0 ? 0 : 12));
+            body.addView(card, ui.wrap(body.getChildCount() == 0 ? 0 : 12));
         }
     }
 
@@ -457,7 +475,7 @@ public final class MainActivity extends Activity {
         today.addView(ui.text(used + " of " + total + " min", 26, Ui.INK, true));
         today.addView(bar(total == 0 ? 1f : Math.min(1f, used / (float) total), s.optBoolean("locked")), ui.wrap(8));
         today.addView(ui.text(s.optBoolean("locked") ? "Phone is locked (" + s.optString("reason") + ")" : s.optInt("remainingMin") + " min left", 14, s.optBoolean("locked") ? Ui.RED : Ui.MUTED, false), ui.wrap(8));
-        body.addView(today);
+        body.addView(today, ui.wrap(body.getChildCount() == 0 ? 0 : 12));
 
         boolean locked = p.optBoolean("locked");
         Button lock = ui.button(locked ? "Unlock phone" : "Lock phone now", locked ? Ui.TEAL : Ui.RED, Color.WHITE);
@@ -505,9 +523,29 @@ public final class MainActivity extends Activity {
         Button reset = ui.button("Reset today's counted time", Ui.MINT, Ui.TEAL_DARK);
         reset.setOnClickListener(v -> api.post("/api/parent/usage-reset", new JSONObject(), (st, j) -> refreshNow()));
         body.addView(reset, ui.wrap(12));
-        Button unlink = ui.button("Unlink this phone", 0xFFE9EEED, Ui.MUTED);
-        unlink.setOnClickListener(v -> { api.unlink(); showPairing(""); });
-        body.addView(unlink, ui.wrap(8));
+        if (childLinked()) {
+            Button again = ui.button("Link the child's phone again", Ui.MINT, Ui.TEAL_DARK);
+            again.setOnClickListener(v -> { linking = !linking; linkCode = ""; scroll.scrollTo(0, 0); rebuild(); });
+            body.addView(again, ui.wrap(8));
+            Button unlink = ui.button("Unlink the child's phone", 0xFFE9EEED, Ui.MUTED);
+            unlink.setOnClickListener(v -> new android.app.AlertDialog.Builder(this).setTitle("Unlink the child's phone?")
+                    .setMessage("Its rules, alerts and location stop until you link it again.")
+                    .setPositiveButton("Unlink", (d, w) -> api.post("/api/parent/unlink", new JSONObject(), (st, j) -> refreshNow())).setNegativeButton("Keep", null).show());
+            body.addView(unlink, ui.wrap(8));
+        }
+        Button viewer = ui.button("Show this app on another screen", Ui.MINT, Ui.TEAL_DARK);
+        viewer.setOnClickListener(v -> api.post("/api/parent/codes", new JSONObject(), (st, j) -> {
+            if (st != 200 || j == null || isFinishing()) return;
+            java.util.List<String> at = FamilyService.addresses();
+            new android.app.AlertDialog.Builder(this).setTitle("Viewer code: " + j.optString("parentCode")).setMessage("Works once, for 10 minutes. Whoever uses it sees everything in this app.\n\nAddress: "
+                    + (at.isEmpty() ? "join a Wi-Fi first" : at.get(0) + ":" + FamilyServer.PORT)).setPositiveButton("Done", null).show();
+        }));
+        body.addView(viewer, ui.wrap(8));
+        if (Build.VERSION.SDK_INT >= 23 && !getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
+            Button battery = ui.button("Keep alerts coming when this phone sleeps", Ui.AMBER_SOFT, Ui.AMBER);
+            battery.setOnClickListener(v -> startActivity(new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + getPackageName()))));
+            body.addView(battery, ui.wrap(8));
+        }
     }
 
     private View bar(float fraction, boolean red) {
@@ -529,18 +567,6 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshNow() { main.removeCallbacks(poll); polling = true; main.post(poll); }
-
-    private void notifyIfNew(JSONObject json) {
-        JSONObject c = json.optJSONObject("counts");
-        int unread = c.optInt("unread"), pending = c.optInt("pendingReplies") + c.optInt("pendingTime");
-        if (lastUnread >= 0 && (unread > lastUnread || pending > lastPending)) {
-            Notification.Builder n = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "parent") : new Notification.Builder(this);
-            n.setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("ScamGuard: your child needs you")
-                    .setContentText(pending > lastPending ? "A reply or request is waiting for your decision." : "New flagged message, website or picture.").setAutoCancel(true);
-            getSystemService(NotificationManager.class).notify(7, n.build());
-        }
-        lastUnread = unread; lastPending = pending;
-    }
 
     private static String shortTime(String iso) { return iso.length() >= 16 ? iso.substring(11, 16) + " · " + iso.substring(5, 10) : iso; }
 

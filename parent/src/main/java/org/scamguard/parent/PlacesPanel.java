@@ -45,7 +45,7 @@ final class PlacesPanel {
                 if (status == 200 && json != null) {
                     JSONArray phones = json.optJSONArray("phones");
                     show(phones == null ? null : phones.optJSONObject(0));
-                } else if (status == 0) when.setText("Can't reach the child's phone link. Trying again…");
+                } else if (status == 0) when.setText("Starting…");
             });
             main.postDelayed(this, 4_000);
         }

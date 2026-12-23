@@ -1,7 +1,6 @@
 package org.scamguard.parent;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Handler;
@@ -17,38 +16,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Parent-side client for the hub. The parent token is created by pairing with a one-use code. */
+/** The screens talk to this app's own FamilyServer the same way a second viewer would. */
 final class HubApi {
     interface Json { void done(int status, JSONObject body); }
     interface Image { void done(Bitmap bitmap); }
 
-    static final String DEFAULT_URL = "http://127.0.0.1:8766";
     private static final ExecutorService IO = Executors.newFixedThreadPool(3);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private final SharedPreferences prefs;
+    private final String token;
 
-    HubApi(Context context) { prefs = context.getSharedPreferences("hub_link", Context.MODE_PRIVATE); }
+    HubApi(Context context) { token = FamilyService.ownToken(context); }
 
-    String url() { return prefs.getString("url", DEFAULT_URL); }
-    String token() { return prefs.getString("token", ""); }
-    boolean linked() { return !token().isEmpty(); }
-    void unlink() { prefs.edit().remove("token").apply(); }
-
-    static boolean validUrl(String value) { return value != null && value.matches("https?://[A-Za-z0-9.\\-]+(:\\d{2,5})?"); }
-
-    void pair(String address, String code, Json callback) {
-        String base = address.trim().replaceAll("/+$", "");
-        if (!validUrl(base)) { MAIN.post(() -> callback.done(0, null)); return; }
-        IO.execute(() -> {
-            try {
-                Raw raw = call(base, "POST", "/api/parent/pair", new JSONObject().put("code", code.trim()), null);
-                JSONObject body = raw.json();
-                if (raw.status == 200 && body != null && !body.optString("token").isEmpty())
-                    prefs.edit().putString("url", base).putString("token", body.getString("token")).apply();
-                MAIN.post(() -> callback.done(raw.status, body));
-            } catch (Exception failed) { MAIN.post(() -> callback.done(0, null)); }
-        });
-    }
+    String url() { return "http://127.0.0.1:" + FamilyServer.PORT; }
+    String token() { return token; }
 
     void get(String path, Json callback) { json("GET", path, null, callback); }
     void post(String path, JSONObject body, Json callback) { json("POST", path, body, callback); }
@@ -59,7 +39,6 @@ final class HubApi {
             try {
                 Raw raw = call(base, method, path, body, token);
                 JSONObject parsed = raw.json();
-                if (raw.status == 403) unlink();   // the hub no longer knows this parent token
                 MAIN.post(() -> callback.done(raw.status, parsed));
             } catch (Exception failed) { MAIN.post(() -> callback.done(0, null)); }
         });
