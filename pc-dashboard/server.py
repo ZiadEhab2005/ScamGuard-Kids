@@ -3,7 +3,8 @@
 
 Loopback-only by default (phones reach it through `adb reverse tcp:8766 tcp:8766`).
 Use --lan to listen on the local network; tokens are still required for every call.
-Everything is held in memory only and disappears when the hub stops.
+Alerts, pictures and sound are held in memory only. Pairings, rules and seven days of places are kept in
+private files under ~/.cache.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from urllib.parse import urlparse
 
 import detector
 from hub import Hub
+from places import AUDIO_RATE, Listening, Places
 
 WEB = Path(__file__).with_name("web")
 MAX_JSON_BYTES = 700_000
@@ -27,6 +29,8 @@ MAX_FRAME_BYTES = 2_000_000
 STALE_AFTER_SECONDS = 6
 
 HUB = Hub()
+PLACES = Places()
+LISTENING = Listening()
 live = {"frame": None, "at": 0.0, "version": 0}
 live_cond = threading.Condition()
 
@@ -101,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == f"/demo/{token}" and HUB.demo:
             return self.page("demo.html")
         if path == "/api/parent/overview":
-            return self.send_json(200, HUB.overview() | {"live": self.live_info()}) if self.parent_ok() else self.deny(403)
+            return self.send_json(200, HUB.overview() | {"live": self.live_info(), "listening": LISTENING.state()["hearing"]}) if self.parent_ok() else self.deny(403)
         m = re.fullmatch(r"/api/parent/events/(\d+)/snapshot", path)
         if m:
             if not self.parent_ok():
@@ -110,13 +114,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(200, "image/jpeg", data) if data else self.send_bytes(404, "text/plain", b"No snapshot")
         if path.startswith("/api/parent/stream/"):
             return self.live_stream(path.rsplit("/", 1)[1])
+        if path == "/api/parent/places":
+            return self.send_json(200, {"phones": PLACES.view()}) if self.parent_ok() else self.deny(403)
+        m = re.fullmatch(r"/api/parent/listen/(\d{1,3})", path)
+        if m:
+            return self.listen(int(m.group(1))) if self.parent_ok() else self.deny(403)
         if path == "/api/parent/live":
             return self.live_frame() if self.parent_ok() else self.send_bytes(403, "text/plain", b"No access")
         if path == "/api/status":
             return self.send_json(200, self.live_info() | {"paired": bool(HUB.child_tokens), "hasFrame": live["frame"] is not None,
                                                            "frameVersion": live["version"]}) if self.parent_ok() else self.deny(403)
         if path == "/api/child/sync":
-            return self.send_json(200, HUB.sync_for_child(self.bearer())) if self.child_device() is not None else self.deny(401)
+            return self.send_json(200, HUB.sync_for_child(self.bearer()) | {"listenSeconds": LISTENING.left()}) if self.child_device() is not None else self.deny(401)
         m = re.fullmatch(r"/api/child/replies/(\d+)", path)
         if m:
             if self.child_device() is None:
@@ -170,6 +179,35 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionError, OSError):
             return
 
+    def listen(self, seconds: int) -> None:
+        """Opens a listening session and streams raw 16-bit mono PCM. The session ends with this connection."""
+        started = LISTENING.start(seconds) if seconds else None
+        if started is None:
+            return self.send_json(400, {"error": "bad request"})
+        session, sent = started["session"], 0
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("X-Audio-Rate", str(AUDIO_RATE))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            while True:
+                alive, chunks = LISTENING.next_chunks(session, sent)
+                if not alive:
+                    return
+                for number, chunk in chunks:
+                    self.wfile.write(chunk)
+                    sent = number
+                if not chunks:
+                    self.wfile.write(bytes(320))  # 10 ms of silence: notices at once if the parent hung up
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionError, OSError):
+            return
+        finally:
+            LISTENING.stop(session)
+
     def live_frame(self) -> None:
         if live["frame"] is not None and not live_is_fresh():
             live["frame"], live["at"] = None, 0.0
@@ -219,8 +257,18 @@ class Handler(BaseHTTPRequestHandler):
                 live["at"] = time.monotonic()
             return self.send_bytes(204, "text/plain")
 
+        if path == "/api/child/audio":
+            if self.child_device() is None:
+                return self.deny(401)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            chunk = self.rfile.read(length) if 0 < length <= 32000 else b""
+            return self.send_json(200, {"secondsLeft": LISTENING.add(self.bearer(), chunk)})
+
         # --- child phone ---
-        if path in ("/api/child/events", "/api/child/usage", "/api/child/replies", "/api/child/time-requests"):
+        if path in ("/api/child/events", "/api/child/usage", "/api/child/replies", "/api/child/time-requests", "/api/child/places"):
             device = self.child_device()
             if device is None:
                 return self.deny(401)
@@ -232,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.endswith("/usage"):
                 HUB.report_usage(self.bearer(), body.get("minutes"), body.get("watching"))
                 result = HUB.sync_for_child(self.bearer())
+            elif path.endswith("/places"):
+                result = PLACES.report(self.bearer(), device, body)
             elif path.endswith("/replies"):
                 result = HUB.add_reply(body, device)
             else:
@@ -280,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
         body = self.read_json(4096) if path != "/api/parent/codes" else {}
         if body is None:
             return self.send_json(400, {"error": "bad request"})
+        if path == "/api/parent/places/clear":
+            PLACES.clear()
+            return self.send_json(200, {"ok": True})
         if path == "/api/parent/usage-reset":
             HUB.reset_usage()
             return self.send_json(200, {"ok": True})
@@ -315,6 +368,7 @@ def main() -> None:
     state = Path.home() / ".cache" / "scamguard-hub-state.json"
     state.parent.mkdir(parents=True, exist_ok=True)
     HUB.enable_persistence(str(state))
+    PLACES.enable_persistence(str(state.with_name("scamguard-places.json")))
     server = ThreadingHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
     server.daemon_threads = True
     base = f"http://127.0.0.1:{args.port}"
@@ -324,7 +378,7 @@ def main() -> None:
         print(f"Demo stage     : {base}/demo/{HUB.console_token}")
     print(f"Child pairing code  (10 min, one use): {HUB.child_code}")
     print(f"Parent pairing code (10 min, one use): {HUB.parent_code}")
-    print("Keep this terminal open. Ctrl+C stops the hub; all data lives in memory only.")
+    print("Keep this terminal open. Ctrl+C stops the hub; alerts live in memory only.")
     try:
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:

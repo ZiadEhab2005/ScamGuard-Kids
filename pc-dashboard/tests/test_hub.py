@@ -1,10 +1,11 @@
-import base64, json, sys, threading, unittest, urllib.error, urllib.request
+import base64, json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import detector, policy, server
 from hub import Hub
+from places import Listening, Places
 
 JPEG = b"\xff\xd8" + b"x" * 40 + b"\xff\xd9"
 B64 = base64.b64encode(JPEG).decode()
@@ -22,6 +23,11 @@ def call(base, method, path, body=None, headers=None):
         return e.code, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw)
 
 
+def call_raw(url, data, headers):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"Content-Type": "application/octet-stream", **headers})) as r:
+        return json.loads(r.read())
+
+
 class HubApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -36,6 +42,80 @@ class HubApi(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+
+    def points(self, *rows):
+        now = time.time()
+        return [{"lat": lat, "lng": lng, "acc": 15, "at": (now - ago) * 1000} for lat, lng, ago in rows]
+
+    def test_places_need_the_right_side_and_reject_bad_points(self):
+        server.PLACES = Places()
+        body = {"points": self.points((10.0, 20.0, 60)), "sharing": True}
+        self.assertEqual(call(self.base, "POST", "/api/child/places", body, self.parent)[0], 401)
+        self.assertEqual(call(self.base, "GET", "/api/parent/places", None, self.child)[0], 403)
+        good = body["points"][0]
+        bad = [good | {"lat": 91}, good | {"lng": float("nan")}, good | {"acc": -1}, good | {"lat": True}, good | {"lat": "10"},
+               good | {"at": good["at"] - 30 * 86400_000}, good | {"at": good["at"] + 3600_000}, "x"]
+        self.assertEqual(call(self.base, "POST", "/api/child/places", {"points": [good] + bad}, self.child), (200, {"accepted": 1}))
+        self.assertEqual(call(self.base, "POST", "/api/child/places", {"points": "x"}, self.child)[0], 400)
+        phone = call(self.base, "GET", "/api/parent/places", None, self.parent)[1]["phones"][0]
+        self.assertEqual((phone["latest"]["lat"], phone["sharing"], len(phone["route"])), (10.0, None, 1))
+
+    def test_late_batches_slot_in_and_stops_are_found(self):
+        places = Places()
+        school = [(10.0, 20.0, 7200 - 60 * i) for i in range(30)]           # 29 minutes in one spot
+        walk = [(10.0 + 0.002 * i, 20.0, 5400 - 60 * i) for i in range(1, 6)]
+        home = [(10.012, 20.0, 5000 - 60 * i) for i in range(20)]
+        places.report("t", "Phone", {"points": self.points(*home)})
+        places.report("t", "Phone", {"points": self.points(*(school + walk))})   # was out of reach, arrives later
+        view = places.view()[0]
+        self.assertEqual([p["at"] for p in view["route"]], sorted(p["at"] for p in view["route"]))
+        self.assertEqual([round(s["lat"], 3) for s in view["stops"]], [10.012, 10.0])
+        self.assertAlmostEqual(view["latest"]["lat"], 10.012)
+
+    def test_a_long_gap_is_not_counted_as_staying(self):
+        places = Places()
+        places.report("t", "Phone", {"points": self.points(*[(10.0, 20.0, 30000 - 60 * i) for i in range(10)], *[(10.0, 20.0, 1000 - 60 * i) for i in range(10)])})
+        self.assertEqual([s["to"] - s["from"] for s in places.view()[0]["stops"]], [540, 540])
+
+    def test_place_history_survives_restart_and_can_be_deleted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + "/places.json"
+            first = Places(); first.enable_persistence(path)
+            first.report("t", "Phone", {"points": self.points((10.0, 20.0, 5))})
+            first.report("d", "Demo phone (simulator)", {"points": self.points((11.0, 20.0, 5))})
+            first._save(force=True)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            second = Places(); second.enable_persistence(path)
+            self.assertEqual([p["label"] for p in second.view()], ["Phone"])
+            second.clear()
+            third = Places(); third.enable_persistence(path)
+            self.assertIsNone(third.view()[0]["latest"])
+
+    def test_listening_streams_only_while_the_parent_is_connected(self):
+        import http.client
+        server.LISTENING = Listening()
+        send = lambda: call_raw(self.base + "/api/child/audio", b"\x01\x02" * 100, self.child)["secondsLeft"]
+        self.assertEqual(send(), 0)  # nobody asked: the phone is told to close its microphone
+        c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1])
+        c.request("GET", "/api/parent/listen/60", headers=self.child)
+        self.assertEqual(c.getresponse().status, 403); c.close()
+        self.assertEqual(call(self.base, "GET", "/api/parent/listen/999", None, self.parent)[0], 400)
+        c.request("GET", "/api/parent/listen/60", headers=self.parent)
+        r = c.getresponse()
+        self.assertGreater(call(self.base, "GET", "/api/child/sync", None, self.child)[1]["listenSeconds"], 50)
+        self.assertGreater(send(), 50)
+        self.assertIn(b"\x01\x02" * 100, r.read(200 + 640))
+        r.close(); c.close()
+        deadline = time.time() + 5
+        while server.LISTENING.left() and time.time() < deadline: time.sleep(0.05)
+        self.assertEqual(send(), 0)
+
+    def test_listening_ends_by_itself(self):
+        listening = Listening()
+        session = listening.start(1)["session"]
+        time.sleep(1.05)
+        self.assertEqual(listening.add("t", b"ab"), 0)
+        self.assertEqual(listening.next_chunks(session, 0), (False, []))
 
     def test_rejected_post_does_not_break_keep_alive(self):
         import http.client

@@ -80,6 +80,11 @@ final class HubClient {
         catch (Exception ignored) { }
     }
 
+    static void postPlaces(Context context, org.json.JSONArray points, boolean sharing, String blocked, boolean listenOk, Callback callback) {
+        try { request(context, "POST", "/api/child/places", new JSONObject().put("points", points).put("sharing", sharing).put("blocked", blocked).put("listenOk", listenOk), callback); }
+        catch (Exception failed) { post(callback, null); }
+    }
+
     static void requestReply(Context context, String incoming, String draft, ScamDetector.Finding finding, Callback callback) {
         try {
             request(context, "POST", "/api/child/replies", new JSONObject().put("incoming", incoming).put("draft", draft)

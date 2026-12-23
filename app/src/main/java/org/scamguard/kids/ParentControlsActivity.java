@@ -35,6 +35,8 @@ public final class ParentControlsActivity extends Activity {
     private LinearLayout root;
     private TextView linkStatus, timeStatus, replyResult;
     private EditText addressInput, codeInput, incomingInput, draftInput;
+    private Button locationButton, listenButton;
+    private TextView sharingStatus;
     private Button linkButton, overlayButton, copyButton;
     private int pendingReplyId = -1;
     private int age;
@@ -91,6 +93,20 @@ public final class ParentControlsActivity extends Activity {
         link.addView(overlayButton, wrap());
         root.addView(link, section());
 
+        LinearLayout sharing = card();
+        sharing.addView(text("Location and listening", 20, INK, true));
+        sharing.addView(text("Set this up together with your parent. When location is on, they see where this phone is and where it has been in the last 7 days. "
+                + "When listening is on, they can hear what is around the phone for a few minutes. The phone buzzes and shows a red banner every time, and sound is never saved.", 14, MUTED, false));
+        locationButton = button("", TEAL, Color.WHITE);
+        locationButton.setOnClickListener(v -> toggle("share_location", LocationReporter.isOn(this), android.Manifest.permission.ACCESS_FINE_LOCATION));
+        sharing.addView(locationButton, wrap());
+        listenButton = button("", TEAL, Color.WHITE);
+        listenButton.setOnClickListener(v -> toggle("allow_listening", ParentListening.isAllowed(this), android.Manifest.permission.RECORD_AUDIO));
+        sharing.addView(listenButton, wrap());
+        sharingStatus = text("", 14, MUTED, false);
+        sharing.addView(sharingStatus);
+        root.addView(sharing, section());
+
         LinearLayout time = card();
         time.addView(text("Today", 20, INK, true));
         timeStatus = text("", 16, MUTED, false);
@@ -124,6 +140,23 @@ public final class ParentControlsActivity extends Activity {
         setContentView(scroll);
     }
 
+    private void toggle(String key, boolean on, String permission) {
+        GuardService.prefs(this).edit().putBoolean(key, !on).apply();
+        if (!on && checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(permission.equals(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    ? new String[]{permission, android.Manifest.permission.ACCESS_COARSE_LOCATION} : new String[]{permission}, 7);
+            return;
+        }
+        GuardService.refresh(this);
+        refresh();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        GuardService.refresh(this);
+        refresh();
+    }
+
     private void pair() {
         if (!PcLiveView.setHubUrl(this, addressInput.getText().toString())) { linkStatus.setText("That address doesn't look right."); return; }
         PcLiveView.pair(this, codeInput.getText().toString(), (ok, message) -> {
@@ -138,6 +171,18 @@ public final class ParentControlsActivity extends Activity {
         linkStatus.setText(linked ? "Linked to your parent" : "Not linked yet");
         linkButton.setText(linked ? "Link again with a new code" : "Link to parent");
         overlayButton.setVisibility(linked && !ScreenTimeLock.canDraw(this) ? View.VISIBLE : View.GONE);
+        android.content.SharedPreferences switches = GuardService.prefs(this);
+        boolean shares = LocationReporter.isOn(this), listens = ParentListening.isAllowed(this);
+        locationButton.setEnabled(linked);
+        listenButton.setEnabled(linked);
+        locationButton.setText(shares ? "Location sharing is ON · turn off" : "Share my location with my parent");
+        listenButton.setText(listens ? "Listening is ON · turn off" : "Allow my parent to listen");
+        locationButton.setBackground(round(shares ? 0xFF1B9A55 : linked ? TEAL : MUTED, 0));
+        listenButton.setBackground(round(listens ? 0xFF1B9A55 : linked ? TEAL : MUTED, 0));
+        long heard = switches.getLong("last_listened", 0);
+        sharingStatus.setText(!linked ? "Link to your parent first."
+                : switches.getBoolean("allow_listening", false) && !ScreenTimeLock.canDraw(this) ? "Listening also needs “display over other apps”, so the red banner can be shown."
+                : heard > 0 ? "Your parent last listened: " + android.text.format.DateFormat.format("d MMM, HH:mm", heard) : "Your parent has not listened yet.");
         if (!linked) { timeStatus.setText("Link to your parent to see your screen-time rules."); return; }
         android.content.SharedPreferences prefs = GuardService.prefs(this);
         if (!prefs.contains("policy")) { timeStatus.setText("Waiting for your parent's rules…"); return; }

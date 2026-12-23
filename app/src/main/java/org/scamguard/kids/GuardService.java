@@ -24,16 +24,20 @@ import java.util.Locale;
 
 /**
  * Visible "parent controls are on" service: counts screen-on time, syncs the parent's rules and
- * raises the screen-time cover. It runs only after a parent has linked this phone and stops on unlink.
+ * raises the screen-time cover. If the child switched them on, it also shares the location and lets the parent
+ * listen in, always with a visible sign. It runs only after a parent has linked this phone and stops on unlink.
  */
 public final class GuardService extends Service {
     static final String ACTION_STOP = "org.scamguard.kids.STOP_GUARD";
     private static final String PREFS = "screen_time_guard";
-    private static final String CHANNEL = "scamguard_guard";
+    static final String CHANNEL = "scamguard_guard";
     private static final int NOTIFICATION_ID = 4103;
-    private static final long TICK_MS = 3_000;
+    private static final long TICK_MS = 3_000, SCREEN_OFF_TICK_MS = 6_000;
     private static final int USAGE_EVERY_TICKS = 5; // usage is counted and reported every 15 s
     private int tickCount;
+    private LocationReporter places;
+    private ParentListening listening;
+    private PowerManager.WakeLock awake;
     private static volatile boolean running;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -42,14 +46,19 @@ public final class GuardService extends Service {
         @Override public void run() {
             if (!running) return;
             tickOnce();
-            main.postDelayed(this, TICK_MS);
+            main.postDelayed(this, screenOn() ? TICK_MS : SCREEN_OFF_TICK_MS);
         }
     };
 
     static boolean isRunning() { return running; }
 
     static void start(Context context) {
-        if (!HubClient.isLinked(context) || running) return;
+        if (!running) refresh(context);
+    }
+
+    /** Starts the service, or lets a running one pick up a changed switch or permission. */
+    static void refresh(Context context) {
+        if (!HubClient.isLinked(context)) return;
         Intent intent = new Intent(context, GuardService.class);
         try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent); else context.startService(intent);
@@ -63,6 +72,10 @@ public final class GuardService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         lock = new ScreenTimeLock(this);
+        places = new LocationReporter(this);
+        listening = new ParentListening(this);
+        awake = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scamguard:parent-link");
+        awake.setReferenceCounted(false);
         if (Build.VERSION.SDK_INT >= 26)
             getSystemService(NotificationManager.class).createNotificationChannel(
                     new NotificationChannel(CHANNEL, "ScamGuard parent controls", NotificationManager.IMPORTANCE_LOW));
@@ -73,38 +86,51 @@ public final class GuardService extends Service {
         Notification note = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("Parent controls are on")
-                .setContentText("Your parent set screen time. Open ScamGuard to see today's time.")
+                .setContentText(LocationReporter.isOn(this) ? "Your location is shared with your parent. Tap to see or change this."
+                        : "Your parent set screen time. Open ScamGuard to see today's time.")
                 .setOngoing(true)
                 .setContentIntent(PendingIntent.getActivity(this, 5, new Intent(this, ParentControlsActivity.class),
                         PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0)))
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        else startForeground(NOTIFICATION_ID, note);
+        boolean shares = LocationReporter.isOn(this), listens = ParentListening.isAllowed(this);
+        int types = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        if (shares && Build.VERSION.SDK_INT >= 29) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+        if (listens && Build.VERSION.SDK_INT >= 30) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        if (types != 0) startForeground(NOTIFICATION_ID, note, types); else startForeground(NOTIFICATION_ID, note);
+        places.update();
+        // With the screen off the phone would sleep and answer the parent only now and then.
+        if (shares || listens) awake.acquire(); else if (awake.isHeld()) awake.release();
         if (!running) { running = true; main.post(tick); }
         return START_NOT_STICKY;
     }
 
     private void tickOnce() {
         if (!HubClient.isLinked(this)) { stopSelf(); return; }
-        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
-        boolean screenOn = power != null && power.isInteractive();
+        boolean screenOn = screenOn();
         tickCount++;
         boolean usageTick = tickCount % USAGE_EVERY_TICKS == 0;
         if (screenOn && usageTick && !lock.isShowing()) addUsage(TICK_MS * USAGE_EVERY_TICKS / 1000);
-        if (screenOn) {
+        if (usageTick) places.send();
+        if (screenOn || awake.isHeld()) {
             HubClient.sync(this, result -> {
-                if (result == null) { applyRules(null); return; }
+                if (result == null) { if (screenOn()) applyRules(null); return; }
                 if (result.optBoolean("unlinked")) { PcLiveView.disconnect(this); stopSelf(); return; }
+                listening.onAsked(result.optInt("listenSeconds"));
+                if (!screenOn()) return;
                 lock.onTimeRequests(result.optJSONArray("timeRequests"));
                 applyRules(result);
             });
-            if (usageTick) {
+            if (screenOn && usageTick) {
                 HubClient.postUsage(this, usedMinutes(this), ScreenWatchService.isRunning());
                 nudgeIfNotWatching();
             }
-        } else if (lock.isShowing()) {
-            lock.dismiss();
         }
+        if (!screenOn && lock.isShowing()) lock.dismiss();
+    }
+
+    private boolean screenOn() {
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        return power != null && power.isInteractive();
     }
 
     /** Reminds the child (once per 30 min) to turn on screen check while the phone is in use without it. */
@@ -169,6 +195,9 @@ public final class GuardService extends Service {
         running = false;
         main.removeCallbacks(tick);
         if (lock != null) lock.dismiss();
+        if (places != null) places.stop();
+        if (listening != null) listening.close();
+        if (awake != null && awake.isHeld()) awake.release();
         super.onDestroy();
     }
 

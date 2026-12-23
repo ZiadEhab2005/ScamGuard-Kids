@@ -35,13 +35,14 @@ import java.util.Locale;
 
 /** ScamGuard Parent: pair with the hub, review alerts, watch the child's screen live, approve replies, set screen time. */
 public final class MainActivity extends Activity {
-    private static final String[][] TABS = {{"alerts", "Alerts"}, {"live", "Live"}, {"approvals", "Approvals"}, {"controls", "Time & lock"}};
+    private static final String[][] TABS = {{"alerts", "Alerts"}, {"live", "Live"}, {"approvals", "Approvals"}, {"controls", "Controls"}, {"places", "Places"}};
     private final Handler main = new Handler(Looper.getMainLooper());
     private Ui ui;
     private HubApi api;
     private LinearLayout page, body, nav;
     private ScrollView scroll;
     private View livePanel;
+    private PlacesPanel places;
     private TextView headerStatus, liveChip, livePlaceholder, liveToggle;
     private View statusDot;
     private ImageView liveImage;
@@ -93,8 +94,8 @@ public final class MainActivity extends Activity {
         if (api.linked()) showMain(); else showPairing("");
     }
 
-    @Override protected void onResume() { super.onResume(); if (api.linked()) { startPolling(); updateLive(); } }
-    @Override protected void onPause() { super.onPause(); polling = false; main.removeCallbacks(poll); stopLive(); }
+    @Override protected void onResume() { super.onResume(); if (api.linked()) { startPolling(); updateLive(); if (places != null) places.setVisible(tab.equals("places")); } }
+    @Override protected void onPause() { super.onPause(); polling = false; main.removeCallbacks(poll); stopLive(); if (places != null) places.setVisible(false); }
 
     private void startPolling() { if (polling) return; polling = true; main.post(poll); }
     private boolean watching() {
@@ -105,6 +106,7 @@ public final class MainActivity extends Activity {
     // ---- pairing ------------------------------------------------------------------------
     private void showPairing(String message) {
         polling = false; stopLive();
+        if (places != null) { places.setVisible(false); places = null; }
         getWindow().setStatusBarColor(Ui.TEAL_DARK);
         LinearLayout root = ui.column();
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Ui.TEAL_DARK, Ui.TEAL}));
@@ -166,6 +168,8 @@ public final class MainActivity extends Activity {
         content.addView(scroll);
         livePanel = buildLivePanel();
         content.addView(livePanel);
+        places = new PlacesPanel(this, ui, api);
+        content.addView(places.view);
         page.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         page.addView(buildNav());
         setContentView(page);
@@ -208,7 +212,8 @@ public final class MainActivity extends Activity {
         }
         boolean isLive = id.equals("live");
         livePanel.setVisibility(isLive ? View.VISIBLE : View.GONE);
-        scroll.setVisibility(isLive ? View.GONE : View.VISIBLE);
+        places.setVisible(id.equals("places"));
+        scroll.setVisibility(isLive || id.equals("places") ? View.GONE : View.VISIBLE);
         scroll.scrollTo(0, 0);
         updateLive();
         lastSig = "";
@@ -274,7 +279,7 @@ public final class MainActivity extends Activity {
         String sig;
         try { JSONObject copy = new JSONObject(overview.toString()); copy.getJSONObject("child").remove("lastSeenSeconds"); sig = tab + editedLimit + copy; }
         catch (Exception e) { sig = String.valueOf(System.nanoTime()); }
-        if (sig.equals(lastSig) || tab.equals("live")) return;
+        if (sig.equals(lastSig) || tab.equals("live") || tab.equals("places")) return;
         if (body.findFocus() instanceof EditText) return;  // don't rebuild while the parent is typing
         lastSig = sig;
         int y = scroll.getScrollY();
