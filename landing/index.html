@@ -64,15 +64,17 @@ footer{padding:40px 0;text-align:center;color:var(--muted);font-size:14px}
 .ctl{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}.ctl button{border:0;border-radius:12px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--mint);color:var(--dark)}
 @keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(max-width:860px){.demo{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+.hero .card p{font-size:13px;line-height:1.4;color:var(--ink)}
 </style></head><body>
-<nav><div class="wrap"><a class="logo" href="#"><i>🛡</i>ScamGuard Kids</a><ul><li><a href="#features">Features</a></li><li><a href="#scenarios">Scenarios</a></li><li><a href="#demo">Live demo</a></li><li><a href="#how">How it works</a></li><li><a href="how-it-works.html">Technical explained</a></li></ul></div></nav>
+<nav><div class="wrap"><a class="logo" href="#"><i>🛡</i>ScamGuard Kids</a><ul><li><a href="#features">Features</a></li><li><a href="#scenarios">Scenarios</a></li><li><a href="#demo">Live demo</a></li><li><a href="#how">How it works</a></li><li><a href="how-it-works.html">Technical explained</a></li><li data-testli hidden><a data-test hidden target="_blank" rel="noopener"><b>Test the app</b></a></li></ul></div></nav>
 
 <header class="hero"><div class="wrap"><div>
 <span class="pill">Final-year project · Child app + Parent app</span>
 <h1>Safer chats for kids. Calm for parents.</h1>
 <p>ScamGuard Kids watches the screen on the child's phone — in games like Roblox, chat apps and the browser — warns the child in the moment, and gives parents the evidence and the controls.</p>
-<div class="cta"><a class="btn w" href="#scenarios">See real scenarios</a><a class="btn g" href="#features">Explore features</a></div>
-<div class="stats"><div><b>~22 fps</b><span>live screen view</span></div><div><b>5–17</b><span>age-tuned protection</span></div><div><b>100%</b><span>on-device checking</span></div></div>
+<div class="cta"><a class="btn w" data-test hidden target="_blank" rel="noopener">▶ Test the app</a><a class="btn w" href="#scenarios">See real scenarios</a><a class="btn g" href="#features">Explore features</a></div>
+<div class="stats"><div><b>15–20 fps</b><span>live screen view</span></div><div><b>5–17</b><span>age-tuned protection</span></div><div><b>100%</b><span>on-device checking</span></div></div>
 </div>
 <div class="phone"><div class="screen"><div class="hdr"><small>ScamGuard Parent</small><b>Child phone online · watching</b></div>
 <div class="card"><span class="chip cr">Unsafe chat</span><p style="margin-top:6px"><b>Asked to move to a private chat</b></p><p style="color:var(--muted)">“don't tell your mom, add me on snap”</p></div>
@@ -146,4 +148,7 @@ document.getElementById('snd').onsubmit=e=>{e.preventDefault();const v=document.
 document.getElementById('pz').onclick=function(){paused=!paused;this.textContent=paused?'▶ Resume chat':'⏸ Pause chat'};
 document.getElementById('cl').onclick=()=>{n=0;cnt.textContent=0;als.innerHTML='<p style="color:var(--muted)">No alerts yet.</p>'};
 })()</script>
+<!-- Optional local file (git-ignored) that sets window.TEST_APP_URL; without it the "Test the app" links stay hidden. -->
+<script src="test-link.js"></script>
+<script>if(/^http:\/\/127\.0\.0\.1:\d+\//.test(window.TEST_APP_URL||""))document.querySelectorAll("[data-test],[data-testli]").forEach(e=>{e.hidden=false;if(e.tagName==="A")e.href=window.TEST_APP_URL})</script>
 </body></html>
