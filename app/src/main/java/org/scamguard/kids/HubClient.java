@@ -54,7 +54,8 @@ final class HubClient {
         try {
             JSONObject body = new JSONObject().put("kind", image ? "image" : web ? "web" : "message")
                     .put("category", finding.category.name()).put("reason", finding.reason)
-                    .put("excerpt", finding.excerpt).put("blurred", blurred);
+                    .put("excerpt", finding.excerpt).put("blurred", blurred)
+                    .put("message", finding.message).put("terms", new org.json.JSONArray(ScamDetector.flaggedWords(finding)));
             if (jpeg != null && (blurred || !mustBlur(finding.category)))
                 body.put("snapshot", Base64.encodeToString(jpeg, Base64.NO_WRAP));
             request(context, "POST", "/api/child/events", body, null);

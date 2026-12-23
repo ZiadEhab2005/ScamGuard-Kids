@@ -3,7 +3,7 @@ package org.scamguard.kids;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Finds direct searches or messages about nude/adult images without saving the matched text. */
+/** Finds direct searches or messages about nude/adult images and reports the matched words. */
 final class NudityTextDetector {
     private static final Pattern ENGLISH_CONTENT = Pattern.compile(
             "\\b(?:porn|pornography|xxx|nudity|nudes?)\\b"
@@ -32,14 +32,15 @@ final class NudityTextDetector {
 
         if (isMakeupPhrase(english) || ENGLISH_SAFETY_ADVICE.matcher(english).find()
                 || containsAnyArabic(arabic, ARABIC_SAFETY_ADVICE)) return null;
-        boolean englishMatch = ENGLISH_CONTENT.matcher(english).find();
+        java.util.regex.Matcher englishMatcher = ENGLISH_CONTENT.matcher(english);
+        boolean englishMatch = englishMatcher.find();
         boolean arabicMatch = containsAnyArabic(arabic, ARABIC_CONTENT);
         if (!englishMatch && !arabicMatch) return null;
 
         return new ScamDetector.Finding(
                 ScamDetector.Category.SENSITIVE_CONTENT,
                 "This screen may show a nude or adult image",
-                "possible nudity on screen");
+                "possible nudity on screen", raw, englishMatch ? englishMatcher.group() : matchedArabic(arabic));
     }
 
     private static boolean isMakeupPhrase(String text) {
@@ -49,6 +50,11 @@ final class NudityTextDetector {
     private static boolean containsAny(String text, String... phrases) {
         for (String phrase : phrases) if (text.contains(phrase)) return true;
         return false;
+    }
+
+    private static String matchedArabic(String text) {
+        for (String phrase : ARABIC_CONTENT) if (text.contains(normalizeArabic(phrase))) return phrase;
+        return "";
     }
 
     private static boolean containsAnyArabic(String text, String[] phrases) {

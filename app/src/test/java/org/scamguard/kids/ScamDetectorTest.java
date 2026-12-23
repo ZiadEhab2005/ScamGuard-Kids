@@ -11,6 +11,13 @@ public final class ScamDetectorTest {
     private ScamDetectorTest() { }
 
     public static void main(String[] args) throws Exception {
+        assertFlagged("Hey! Add me on snap, Don't tell your parents ok", "Don't tell your parents");
+        assertFlagged("get FREE ROBUX here", "FREE ROBUX");
+        assertFlagged("pls send me your passwrod now", "send me your passwrod");
+        assertFlagged("whats ur addy", "whats ur addy");
+        assertFlagged("nice build! add me on snap, don't tell your mom", "don't tell your mom");
+        assertFlagged("send nudes", "nudes");
+        assertFlagged("this is our little\nsecret ok", "our little secret");
         wrapperUsesTheAgpMinimumGradleVersion();
         androidVersionPoliciesCoverLegacyStartAndDeniedNotifications();
         flagsRequestsForOneTimeCodes();
@@ -217,6 +224,14 @@ public final class ScamDetectorTest {
             throw new AssertionError(name + ": finding needs a short explanation");
         if (finding.excerpt == null || finding.excerpt.trim().isEmpty())
             throw new AssertionError(name + ": finding needs a generic redacted excerpt");
+    }
+
+    private static void assertFlagged(String message, String words) {
+        assertions++;
+        ScamDetector.Finding finding = ScamDetector.inspect(message);
+        if (finding == null || !finding.message.equals(message.replace('\n', ' ')) || !ScamDetector.flaggedWords(finding).contains(words))
+            throw new AssertionError("flagged words for '" + message + "': expected " + words + ", got "
+                    + (finding == null ? null : ScamDetector.flaggedWords(finding)));
     }
 
     private static void assertNoFinding(String message, String name) {

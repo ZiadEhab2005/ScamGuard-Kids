@@ -29,8 +29,17 @@ def new_code() -> str:
     return f"{secrets.randbelow(100_000_000):08d}"
 
 
+MAX_MESSAGE = 1500
+
+
 def _clip(value, limit: int) -> str:
     return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _terms(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [t for t in (_clip(v, 200) for v in value[:8]) if t]
 
 
 class Hub:
@@ -217,7 +226,8 @@ class Hub:
             event = {"id": self.next_id, "kind": kind, "category": category, "reason": _clip(body.get("reason"), 200),
                      "excerpt": _clip(body.get("excerpt"), 160), "source": _clip(body.get("source"), 60),
                      "device": device, "time": datetime.now().astimezone().isoformat(timespec="seconds"),
-                     "blurred": blurred, "ack": False}
+                     "blurred": blurred, "ack": False,
+                     "message": _clip(body.get("message"), MAX_MESSAGE), "terms": _terms(body.get("terms")), "verdict": None}
             self.next_id += 1
             if snapshot:
                 event["_snapshot"] = snapshot
@@ -244,6 +254,17 @@ class Hub:
             for event in self.events:
                 if event["id"] == event_id:
                     event["ack"] = True
+                    return True
+        return False
+
+    def judge_event(self, event_id: int, verdict) -> bool:
+        """The parent says whether a flag was right. Judging an alert also marks it as seen."""
+        if verdict not in ("correct", "wrong"):
+            return False
+        with self.lock:
+            for event in self.events:
+                if event["id"] == event_id:
+                    event["verdict"], event["ack"] = verdict, True
                     return True
         return False
 

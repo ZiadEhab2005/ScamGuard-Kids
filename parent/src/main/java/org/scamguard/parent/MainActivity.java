@@ -13,7 +13,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.graphics.Typeface;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,6 +31,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.util.Locale;
 
 /** ScamGuard Parent: pair with the hub, review alerts, watch the child's screen live, approve replies, set screen time. */
 public final class MainActivity extends Activity {
@@ -301,7 +307,22 @@ public final class MainActivity extends Activity {
             top.addView(time, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             card.addView(top);
             card.addView(ui.text(e.optString("reason"), 16, Ui.INK, true), ui.wrap(8));
-            if (!e.optString("excerpt").isEmpty()) {
+            String message = e.optString("message");
+            if (!message.isEmpty()) {
+                JSONArray terms = e.optJSONArray("terms");
+                card.addView(ui.text("FULL MESSAGE", 11, Ui.MUTED, true), ui.wrap(10));
+                TextView full = ui.text("", 16, Ui.INK, false);
+                full.setText(highlight(message, terms));
+                full.setTextIsSelectable(true);
+                full.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+                full.setBackground(ui.shape(Ui.BG, 12, 0));
+                card.addView(full, ui.wrap(4));
+                if (terms != null && terms.length() > 0) {
+                    StringBuilder words = new StringBuilder("Flagged words: ");
+                    for (int t = 0; t < terms.length(); t++) words.append(t == 0 ? "“" : ", “").append(terms.optString(t)).append("”");
+                    card.addView(ui.text(words.toString(), 13, Ui.RED, true), ui.wrap(6));
+                }
+            } else if (!e.optString("excerpt").isEmpty()) {
                 TextView quote = ui.text("“" + e.optString("excerpt") + "”", 14, Ui.MUTED, false);
                 quote.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
                 quote.setBackground(ui.shape(Ui.BG, 10, 0));
@@ -316,7 +337,8 @@ public final class MainActivity extends Activity {
                 card.addView(image, ui.wrap(10));
                 api.snapshot(e.optInt("id"), (Bitmap bitmap) -> { if (bitmap != null) image.setImageBitmap(bitmap); });
             }
-            if (e.optBoolean("blurred")) card.addView(ui.text("Adult content was blurred on the phone before sending.", 12, Ui.MUTED, false), ui.wrap(6));
+            if (e.optBoolean("blurred")) card.addView(ui.text("The picture was blurred on the phone before sending.", 12, Ui.MUTED, false), ui.wrap(6));
+            if (!category.equals("HELP_REQUEST")) verdictButtons(card, e);
             if (!e.optBoolean("ack")) {
                 Button seen = ui.button("Mark as seen", Ui.MINT, Ui.TEAL_DARK);
                 seen.setOnClickListener(v -> api.post("/api/parent/events/" + e.optInt("id") + "/ack", new JSONObject(), (s, j) -> refreshNow()));
@@ -324,6 +346,45 @@ public final class MainActivity extends Activity {
             }
             body.addView(card, ui.wrap(i == 0 ? 0 : 12));
         }
+    }
+
+    /** Marks every flagged phrase inside the full message. */
+    private static CharSequence highlight(String message, JSONArray terms) {
+        SpannableString styled = new SpannableString(message);
+        String lower = message.toLowerCase(Locale.ROOT);
+        for (int t = 0; terms != null && t < terms.length() && lower.length() == message.length(); t++) {
+            String term = terms.optString(t).toLowerCase(Locale.ROOT);
+            for (int at = lower.indexOf(term); !term.isEmpty() && at >= 0; at = lower.indexOf(term, at + term.length())) {
+                int end = at + term.length();
+                styled.setSpan(new BackgroundColorSpan(0xFFFFD9D4), at, end, 0);
+                styled.setSpan(new ForegroundColorSpan(0xFFA3261A), at, end, 0);
+                styled.setSpan(new StyleSpan(Typeface.BOLD), at, end, 0);
+            }
+        }
+        return styled;
+    }
+
+    private void verdictButtons(LinearLayout card, JSONObject e) {
+        String verdict = e.isNull("verdict") ? "" : e.optString("verdict");
+        boolean right = verdict.equals("correct"), wrong = verdict.equals("wrong");
+        card.addView(ui.text(right ? "You said this flag is correct" : wrong ? "You said this flag is wrong" : "Was this flag right?", 13, Ui.MUTED, true), ui.wrap(12));
+        LinearLayout row = ui.row();
+        Button yes = ui.button("✓ Correct", right ? Ui.TEAL : Ui.MINT, right ? Color.WHITE : Ui.TEAL_DARK);
+        Button no = ui.button("✕ Wrong", wrong ? Ui.RED : Ui.RED_SOFT, wrong ? Color.WHITE : Ui.RED);
+        yes.setOnClickListener(v -> judge(e.optInt("id"), "correct"));
+        no.setOnClickListener(v -> judge(e.optInt("id"), "wrong"));
+        row.addView(yes, ui.weight(3));
+        row.addView(no, ui.weight(3));
+        card.addView(row, ui.wrap(6));
+    }
+
+    private void judge(int id, String verdict) {
+        try {
+            api.post("/api/parent/events/" + id + "/verdict", new JSONObject().put("verdict", verdict), (status, reply) -> {
+                if (status != 200) android.widget.Toast.makeText(this, "Could not save your answer. Try again.", android.widget.Toast.LENGTH_SHORT).show();
+                refreshNow();
+            });
+        } catch (org.json.JSONException ignored) { }
     }
 
     private void renderApprovals() {

@@ -51,14 +51,15 @@ footer{padding:40px 0;text-align:center;color:var(--muted);font-size:14px}
 #chat{height:430px;overflow:auto;background:#161b22;border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:7px;scrollbar-width:none;position:relative}
 .m{background:#21262d;color:#e6edf3;padding:7px 11px;border-radius:12px;font-size:13px;max-width:92%;line-height:1.35;animation:pop .25s}.m b{display:block;font-size:11px;color:#8fb7ff}
 .m.me{align-self:flex-end;background:#0A8F82}.m.me b{color:#c9f3ee}
-.m.sc{outline:2px solid var(--red)}.m.wr{outline:2px solid var(--amber)}
+.m.risk{outline:2px solid var(--red)}.m.wr{outline:2px solid var(--amber)}
 .blur{background:#8b949e;color:transparent;border-radius:4px;user-select:none;text-shadow:0 0 8px #fff}
 .flag{display:block;margin-top:5px;font-size:11px;color:#ffb4a9;font-weight:700}
 .snd{display:flex;gap:6px;margin-top:8px}.snd input{flex:1;border:0;border-radius:99px;padding:9px 13px;background:#21262d;color:#fff;font:inherit;font-size:13px}.snd button{border:0;border-radius:99px;background:var(--teal);color:#fff;font-weight:700;padding:0 14px;cursor:pointer}
 .pa{background:#fff;border-radius:24px;padding:20px;box-shadow:0 10px 30px #0001;min-height:520px}
 .pa h3{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.cnt{background:var(--red);color:#fff;border-radius:99px;padding:2px 11px;font-size:14px}
 .al{border:1px solid #0001;border-radius:14px;padding:12px 14px;margin-bottom:10px;animation:pop .3s}.al .t{display:inline-block;font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;margin-bottom:5px}
-.al .q{background:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px;color:var(--muted);margin-top:4px}
+.al mark{background:#ffd9d4;color:#a3261a;font-weight:700;border-radius:4px;padding:0 2px}.vd{display:flex;gap:8px;margin-top:8px}.vd button{border:0;border-radius:99px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;background:#E0F3F0;color:#055E57;cursor:pointer}.vd button.on{background:#055E57;color:#fff}
+.al .q{background:var(--bg);border-radius:8px;padding:6px 10px;font-size:14px;color:var(--ink,#10302C);margin-top:4px}
 .al.scam .t{background:#fde4e1;color:var(--red)}.al.chat .t{background:#ece8ff;color:var(--purple)}.al.rude .t{background:#fff0d6;color:var(--amber)}
 .ctl{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}.ctl button{border:0;border-radius:12px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--mint);color:var(--dark)}
 @keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -135,10 +136,10 @@ function add(u,t,me){const d=document.createElement('div');d.className='m'+(me?'
  for(const r of R)if(r[0].test(t)){rule=r;break}
  const bad=BAD.test(t);BAD.lastIndex=0;
  if(bad)h=h.replace(BAD,w=>'<span class="blur">'+w+'</span>');
- if(!me&&rule){d.classList.add('sc');flag='<span class="flag">⚠ This chat may be unsafe</span>'}else if(!me&&bad){d.classList.add('wr')}
+ if(!me&&rule){d.classList.add('risk');flag='<span class="flag">⚠ This chat may be unsafe</span>'}else if(!me&&bad){d.classList.add('wr')}
  d.innerHTML='<b>'+esc(u)+'</b>'+h+flag;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;while(chat.children.length>40)chat.firstChild.remove();
  if(!me&&(rule||bad)){const k=rule?rule[1]:'rude',tag=rule?rule[2]:'Bad words',why=rule?rule[3]:'Rude words were blurred on the child\'s screen.';
-  if(!n)als.innerHTML='';n++;cnt.textContent=n;const a=document.createElement('div');a.className='al '+k;a.innerHTML='<span class="t">'+tag+'</span> <small style="color:var(--muted)">'+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</small><div><b>'+esc(why)+'</b></div><div class="q">“'+esc(t)+'” — '+esc(u)+'</div>';als.prepend(a)}}
+  if(!n)als.innerHTML='';n++;cnt.textContent=n;const a=document.createElement('div');a.className='al '+k;a.innerHTML='<span class="t">'+tag+'</span> <small style="color:var(--muted)">'+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</small><div><b>'+esc(why)+'</b></div><div class="q">“'+esc(t).replace(new RegExp((rule?rule[0]:BAD).source,'gi'),w=>'<mark>'+w+'</mark>')+'” — '+esc(u)+'</div><div class="vd"><button type="button">✓ Correct</button><button type="button">✕ Wrong</button></div>';a.querySelectorAll('.vd button').forEach(b=>b.onclick=()=>{a.querySelectorAll('.vd button').forEach(x=>x.classList.toggle('on',x===b))});als.prepend(a)}}
 function tick(){if(!paused){add(F[i%F.length][0],F[i%F.length][1]);i++}setTimeout(tick,3200+Math.random()*2200)}
 add("System","Welcome to Blox Arena! Be kind and have fun.");setTimeout(tick,1200);
 document.getElementById('snd').onsubmit=e=>{e.preventDefault();const v=document.getElementById('inp');if(v.value.trim()){add("You",v.value.trim(),true);v.value=''}};

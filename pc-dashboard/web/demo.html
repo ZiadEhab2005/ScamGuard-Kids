@@ -72,7 +72,7 @@ function snap(blur){const c=document.createElement("canvas");c.width=270;c.heigh
  else{x.fillStyle="#f5f7f6";x.fillRect(0,0,270,34);x.fillStyle="#18312f";x.fillText(m.url,14,22);const g=x.createLinearGradient(0,0,270,480);g.addColorStop(0,"#d33");g.addColorStop(.5,"#fa6");g.addColorStop(1,"#a4f");x.fillStyle=m.adult?g:"#fff";x.fillRect(10,50,250,380);if(!m.adult){x.fillStyle="#18312f";x.fillText(m.title||"Sign in to your account",24,90);x.strokeRect(24,110,220,26);x.strokeRect(24,150,220,26)}}
  if(blur){const o=document.createElement("canvas");o.width=135;o.height=240;const ox=o.getContext("2d");ox.filter="blur(7px)";ox.drawImage(c,0,0,135,240);return o.toDataURL("image/jpeg",.5).split(",")[1]}
  return c.toDataURL("image/jpeg",.7).split(",")[1]}
-async function report(kind,finding,blur,source){const body={kind,category:finding.category,reason:finding.reason,excerpt:finding.excerpt,source,snapshot:snap(blur),blurred:blur};
+async function report(kind,finding,blur,source){const body={kind,category:finding.category,reason:finding.reason,excerpt:finding.excerpt,message:finding.message,terms:finding.terms,source,snapshot:snap(blur),blurred:blur};
  await post("/api/child/events",body,CH)}
 async function analyze(text){return (await post("/api/demo/analyze",{text},PH)).finding}
 async function incoming(text){bubble(text,"in");currentSnapshotModel={type:"chat",lines:[...$("chat").children].filter(n=>n.classList.contains("b")&&!n.classList.contains("sys")).map(n=>({t:n.textContent,out:n.classList.contains("out")}))};

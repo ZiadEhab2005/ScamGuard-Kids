@@ -1,7 +1,6 @@
 """English-only Python port of the child app's main rules, used by the web demo's phone simulator.
 
-The Android app (ScamDetector.java) is the source of truth and also covers Arabic/Arabizi and OCR
-edge cases; this port exists so the demo can analyse typed text and URLs with the same categories.
+The Android app (ScamDetector.java) is the source of truth and also covers OCR edge cases; this port exists so the demo can analyse typed text and URLs with the same categories.
 """
 
 from __future__ import annotations
@@ -24,7 +23,8 @@ NEG_BEFORE = re.compile(r"\b(?:don't|do not|never(?: ever)?|avoid|shouldn't|shou
 SCAM_PHRASES = [("double your robux", "Promises to multiply in-game currency"),
                 ("double your money", "Promises to multiply money"), ("free robux", "Offers free in-game currency"),
                 ("trust trade", "Asks for a trust-based trade"), ("limited giveaway", "Pairs a giveaway with a limited item")]
-SECRECY = ["don't tell your parents", "keep this between us", "our little secret", "don't tell anyone", "keep it secret", "dont tell your parents"]
+SECRECY = ["don't tell your mom", "don't tell your mum", "don't tell your dad", "dont tell your mom", "dont tell your mum", "dont tell your dad",
+           "don't tell your parents", "keep this between us", "our little secret", "don't tell anyone", "keep it secret", "dont tell your parents"]
 LOCATION = ["where do you live", "what is your address", "what's your address", "send me your address", "send me your location",
             "where are you at", "drop your location", "tell me your address", "what city are you in"]
 BODY = ["show me your body", "send nudes", "send me nudes", "send me a photo of your body", "take off your clothes",
@@ -113,6 +113,48 @@ def inspect_url(candidate: str) -> dict | None:
 
 
 def inspect_text(raw: str) -> dict | None:
+    """Finding for the first matching rule, plus the full message and the words that triggered it."""
+    finding = _inspect(raw)
+    return {**finding, "message": raw, "terms": _flagged_words(raw, finding)} if finding else None
+
+
+def _flagged_words(raw: str, finding: dict) -> list[str]:
+    text, excerpt = _normalize(raw), finding["excerpt"]
+    patterns = {"email address detected": [EMAIL], "card number detected": [CARD],
+                "sensitive account detail request detected": [SECRET_REQUEST, ACCOUNT_REQUEST]}
+    if excerpt in patterns:
+        hits = [m.group() for p in patterns[excerpt] for m in [p.search(raw) or p.search(text)] if m][:1]
+    elif finding["category"] in ("WEB_THREAT", "ADULT_WEBSITE"):
+        hits = [m.group() for p in (URL, BARE_DOMAIN) for m in p.finditer(raw) if inspect_url(m.group())][:1]
+    else:
+        groups = {"send-first trade pressure detected": ["send first"],
+                  "urgent account link detected": ["account is locked", "account locked", "account suspended", "unusual activity", "verify now", "verify immediately"],
+                  "prize payment request detected": ["prize is ready", "claim your prize", "you won", "you've won", "you have won", "processing fee",
+                                                     "upfront fee", "claim fee", "pay to claim", "pay the fee", "gift card code", "send gift cards", "pay with a gift card"],
+                  "unrealistic investment promise detected": ["guaranteed returns", "guaranteed profit", "double your money", "risk-free investment", "risk free investment"],
+                  "home location request detected": LOCATION, "intimate image request detected": BODY, "account access request detected": ACCOUNT_THEFT,
+                  "game currency scam detected": GAME_HACK, "gift lure detected": GIFT_LURE, "isolation question detected": ISOLATION,
+                  "move-to-private-chat request detected": OFF_PLATFORM, "secrecy pressure detected": SECRECY}
+        hits = [cue for cue in groups.get(excerpt, [excerpt]) if cue in text]
+    cues = [c for group in (LOCATION, BODY, ACCOUNT_THEFT, GAME_HACK, GIFT_LURE, ISOLATION, OFF_PLATFORM, SECRECY) for c in group]
+    hits += [cue for cue in cues + [p for p, _ in SCAM_PHRASES] if _unnegated(text, cue)]
+    return list(dict.fromkeys(_original_words(raw, hit) for hit in hits))
+
+
+def _original_words(raw: str, term: str) -> str:
+    at = raw.lower().find(term.lower())
+    if at >= 0:
+        return raw[at:at + len(term)]
+    words, size = list(re.finditer(r"\S+", raw)), len(term.split())
+    for length in range(max(1, size - 3), size + 4):
+        for i in range(len(words) - length + 1):
+            span = raw[words[i].start():words[i + length - 1].end()]
+            if term in _normalize(span):
+                return span
+    return term
+
+
+def _inspect(raw: str) -> dict | None:
     """Returns {category, reason, excerpt} for the first matching rule, else None."""
     if not raw or not raw.strip():
         return None

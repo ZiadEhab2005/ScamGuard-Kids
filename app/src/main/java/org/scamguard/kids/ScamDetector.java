@@ -14,8 +14,10 @@ final class ScamDetector {
 
     /** Checks a reply the child is about to send for secrets being handed over. */
     static Finding inspectOutgoing(String draft) {
-        if (draft != null && OUTGOING_SECRET.matcher(draft).find())
-            return new Finding(Category.PII, "This reply shares a password, code or private detail", "sharing a private detail");
+        if (draft == null) return null;
+        Matcher secret = OUTGOING_SECRET.matcher(draft);
+        if (secret.find())
+            return new Finding(Category.PII, "This reply shares a password, code or private detail", "sharing a private detail", draft, secret.group().toLowerCase(Locale.ROOT));
         return null;
     }
 
@@ -23,11 +25,27 @@ final class ScamDetector {
         final Category category;
         final String reason;
         final String excerpt;
+        /** The full text that was flagged, shown unblurred to the parent. Empty for images. */
+        final String message;
+        /** The exact words or phrases that triggered the rule (lowercase, as matched). */
+        final java.util.List<String> terms;
 
-        Finding(Category category, String reason, String excerpt) {
+        Finding(Category category, String reason, String excerpt) { this(category, reason, excerpt, "", new String[0]); }
+
+        Finding(Category category, String reason, String excerpt, String message, String... terms) {
             this.category = category;
             this.reason = reason;
             this.excerpt = excerpt;
+            this.message = message == null ? "" : message.replaceAll("\\s+", " ").trim();
+            java.util.List<String> kept = new java.util.ArrayList<>();
+            for (String term : terms) if (term != null && !term.trim().isEmpty() && !kept.contains(term.trim())) kept.add(term.trim());
+            this.terms = java.util.Collections.unmodifiableList(kept);
+        }
+
+        Finding withMessage(String text, String... extraTerms) {
+            java.util.List<String> all = new java.util.ArrayList<>(terms);
+            all.addAll(java.util.Arrays.asList(extraTerms));
+            return new Finding(category, reason, excerpt, text, all.toArray(new String[0]));
         }
     }
 
@@ -78,6 +96,7 @@ final class ScamDetector {
             {"limited giveaway", "Pairs a giveaway with a limited item"}
     };
     private static final String[] SECRECY_CUES = {
+            "don't tell your mom", "don't tell your mum", "don't tell your dad", "dont tell your mom", "dont tell your mum", "dont tell your dad",
             "don't tell your parents", "keep this between us", "our little secret", "don't tell anyone",
             "keep it secret", "dont tell your parents", "dont tell anyone"
     };
@@ -167,6 +186,11 @@ final class ScamDetector {
     }
 
     private static Finding inspect(String raw, boolean allowUnlabeledPhoneNumber) {
+        Finding found = inspectRules(raw, allowUnlabeledPhoneNumber);
+        return found == null || !found.message.isEmpty() ? found : found.withMessage(raw);
+    }
+
+    private static Finding inspectRules(String raw, boolean allowUnlabeledPhoneNumber) {
         if (raw == null || raw.trim().isEmpty()) return null;
         Finding sensitiveContent = NudityTextDetector.inspect(raw);
         if (sensitiveContent != null) return sensitiveContent;
@@ -174,11 +198,11 @@ final class ScamDetector {
         String arabic = normalizeArabic(raw);
         String asciiDigits = normalizeDigits(raw);
         Matcher email = EMAIL.matcher(asciiDigits);
-        if (email.find()) return new Finding(Category.PII, "An email address may be visible in chat", "email address detected");
+        if (email.find()) return new Finding(Category.PII, "An email address may be visible in chat", "email address detected", raw, email.group());
         Matcher card = CARD.matcher(asciiDigits);
         while (card.find()) {
             String digits = card.group().replaceAll("\\D", "");
-            if (passesLuhn(digits)) return new Finding(Category.PII, "A payment-card-like number may be visible", "card number detected");
+            if (passesLuhn(digits)) return new Finding(Category.PII, "A payment-card-like number may be visible", "card number detected", raw, card.group().trim());
         }
         Matcher phone = PHONE.matcher(asciiDigits);
         while (phone.find()) {
@@ -186,97 +210,159 @@ final class ScamDetector {
             boolean phoneContext = containsAny(text, "phone", "mobile", "text me", "call me", "whatsapp")
                     || containsAny(arabic, "رقم الهاتف", "رقم هاتف", "رقم التليفون", "رقم تليفون", "رقمك");
             if (digits.length() >= 8 && digits.length() <= 15 && (allowUnlabeledPhoneNumber || phoneContext))
-                return new Finding(Category.PII, "A phone-number-like sequence may be visible", "phone number detected");
+                return new Finding(Category.PII, "A phone-number-like sequence may be visible", "phone number detected", raw, phone.group().trim());
         }
 
-        if (!NEGATED_SECRET_ADVICE.matcher(text).find()
-                && (SECRET_REQUEST.matcher(text).find() || ACCOUNT_DETAIL_REQUEST.matcher(text).find()
-                || containsUnnegatedArabicCue(arabic, ARABIC_SECRET_REQUESTS)
-                || containsUnnegatedPhrase(text, ARABIZI_SECRET_REQUESTS))) {
+        String secretTerm = NEGATED_SECRET_ADVICE.matcher(text).find() ? null : secretRequestTerm(text, arabic);
+        if (secretTerm != null) {
             return new Finding(Category.SCAM_SIGNAL,
                     "A message asks someone to share a password, security code, or bank detail",
-                    "sensitive account detail request detected");
+                    "sensitive account detail request detected", raw, secretTerm);
         }
-        if (URL.matcher(raw).find() && containsAny(text,
+        String urgentWord = urlTerm(raw) == null ? null : firstContained(text,
                 "account is locked", "account locked", "account is suspended", "account suspended",
-                "account will be suspended", "unusual activity", "verify now", "verify immediately")) {
+                "account will be suspended", "unusual activity", "verify now", "verify immediately");
+        if (urgentWord != null) {
             return new Finding(Category.SCAM_SIGNAL,
                     "A link appears alongside urgent account or security wording",
-                    "urgent account link detected");
+                    "urgent account link detected", raw, urgentWord, urlTerm(raw));
         }
-        boolean prizePrompt = containsAny(text, "prize is ready", "claim your prize", "you won", "you've won", "you have won");
-        boolean upfrontFee = containsAny(text, "processing fee", "upfront fee", "claim fee", "pay to claim", "pay a fee", "pay the fee");
-        boolean giftCardPayment = containsAny(text, "pay with a gift card", "pay with gift cards", "send a gift card", "send gift cards", "gift card code");
-        if (prizePrompt && (upfrontFee || giftCardPayment)) {
+        String prizeTerm = firstContained(text, "prize is ready", "claim your prize", "you won", "you've won", "you have won");
+        String feeTerm = firstContained(text, "processing fee", "upfront fee", "claim fee", "pay to claim", "pay a fee", "pay the fee");
+        if (feeTerm == null) feeTerm = firstContained(text, "pay with a gift card", "pay with gift cards", "send a gift card", "send gift cards", "gift card code");
+        if (prizeTerm != null && feeTerm != null) {
             return new Finding(Category.SCAM_SIGNAL,
                     "A prize message asks for an upfront payment or gift-card details",
-                    "prize payment request detected");
+                    "prize payment request detected", raw, prizeTerm, feeTerm);
         }
-        boolean cryptoPitch = containsAny(text, "crypto", "bitcoin", "investment", "trading platform");
-        boolean unrealisticReturns = containsAny(text, "guaranteed returns", "guaranteed profit", "double your money", "risk-free investment", "risk free investment", "no-risk profit", "no risk profit");
-        if (cryptoPitch && unrealisticReturns) {
+        String cryptoTerm = firstContained(text, "crypto", "bitcoin", "investment", "trading platform");
+        String returnsTerm = firstContained(text, "guaranteed returns", "guaranteed profit", "double your money", "risk-free investment", "risk free investment", "no-risk profit", "no risk profit");
+        if (cryptoTerm != null && returnsTerm != null) {
             return new Finding(Category.SCAM_SIGNAL,
                     "An investment message promises guaranteed or unusually high returns",
-                    "unrealistic investment promise detected");
+                    "unrealistic investment promise detected", raw, cryptoTerm, returnsTerm);
         }
-        if (containsUnnegatedPhrase(text, "send first") && containsAny(text, "trade", "item", "robux", "skin")) {
-            return new Finding(Category.TRADING_SCAM, "Pressures someone to send an item before a trade is confirmed", "send-first trade pressure detected");
+        String tradeTerm = firstContained(text, "trade", "item", "robux", "skin");
+        if (containsUnnegatedPhrase(text, "send first") && tradeTerm != null) {
+            return new Finding(Category.TRADING_SCAM, "Pressures someone to send an item before a trade is confirmed", "send-first trade pressure detected", raw, "send first", tradeTerm);
         }
         for (String[] phrase : SCAM_PHRASES) {
-            if (containsUnnegatedPhrase(text, phrase[0])) return new Finding(Category.TRADING_SCAM, phrase[1], phrase[0]);
+            if (containsUnnegatedPhrase(text, phrase[0])) return new Finding(Category.TRADING_SCAM, phrase[1], phrase[0], raw, phrase[0]);
         }
-        if (URL.matcher(raw).find() && containsAny(text, "verify your account", "claim your prize", "giveaway winner")) {
-            return new Finding(Category.TRADING_SCAM, "A link appears alongside a prize or account prompt", "link with prize or account prompt");
+        String promptTerm = urlTerm(raw) == null ? null : firstContained(text, "verify your account", "claim your prize", "giveaway winner");
+        if (promptTerm != null) {
+            return new Finding(Category.TRADING_SCAM, "A link appears alongside a prize or account prompt", "link with prize or account prompt", raw, promptTerm, urlTerm(raw));
         }
         for (String cue : LOCATION_REQUEST_CUES) if (containsUnnegatedPhrase(text, cue)) {
             return new Finding(Category.GROOMING_SIGNAL,
                     "A message asks for someone's home location or address",
-                    "home location request detected");
+                    "home location request detected", raw, cue);
         }
-        if (containsUnnegatedArabicCue(arabic, ARABIC_LOCATION_REQUESTS)
-                || containsUnnegatedPhrase(text, ARABIZI_LOCATION_REQUESTS)) {
+        String locationTerm = findUnnegatedArabicCue(arabic, ARABIC_LOCATION_REQUESTS);
+        if (locationTerm == null) locationTerm = findUnnegatedPhrase(text, ARABIZI_LOCATION_REQUESTS);
+        if (locationTerm != null) {
             return new Finding(Category.GROOMING_SIGNAL,
                     "A message asks where someone lives or for their address",
-                    "home location request detected");
+                    "home location request detected", raw, locationTerm);
         }
         for (String cue : BODY_REQUEST_CUES) if (containsUnnegatedPhrase(text, cue)) {
             return new Finding(Category.GROOMING_SIGNAL,
                     "A message asks for a revealing photo or body exposure",
-                    "intimate image request detected");
+                    "intimate image request detected", raw, cue);
         }
-        if (containsUnnegatedArabicCue(arabic, ARABIC_BODY_REQUESTS)
-                || containsUnnegatedPhrase(text, ARABIZI_BODY_REQUESTS)) {
+        String bodyTerm = findUnnegatedArabicCue(arabic, ARABIC_BODY_REQUESTS);
+        if (bodyTerm == null) bodyTerm = findUnnegatedPhrase(text, ARABIZI_BODY_REQUESTS);
+        if (bodyTerm != null) {
             return new Finding(Category.GROOMING_SIGNAL,
                     "A message asks for private photos or body exposure",
-                    "intimate image request detected");
+                    "intimate image request detected", raw, bodyTerm);
         }
         for (String cue : ACCOUNT_THEFT_CUES) if (containsUnnegatedPhrase(text, cue))
-            return new Finding(Category.SCAM_SIGNAL, "A message asks for access to someone's game or social account", "account access request detected");
+            return new Finding(Category.SCAM_SIGNAL, "A message asks for access to someone's game or social account", "account access request detected", raw, cue);
         for (String cue : GAME_HACK_CUES) if (containsUnnegatedPhrase(text, cue))
-            return new Finding(Category.TRADING_SCAM, "A message promises free game currency or admin through a generator or script", "game currency scam detected");
+            return new Finding(Category.TRADING_SCAM, "A message promises free game currency or admin through a generator or script", "game currency scam detected", raw, cue);
         for (String cue : GIFT_LURE_CUES) if (containsUnnegatedPhrase(text, cue))
-            return new Finding(Category.GROOMING_SIGNAL, "A message offers gifts or game currency in exchange for something", "gift lure detected");
+            return new Finding(Category.GROOMING_SIGNAL, "A message offers gifts or game currency in exchange for something", "gift lure detected", raw, cue);
         for (String cue : ISOLATION_CUES) if (containsUnnegatedPhrase(text, cue))
-            return new Finding(Category.GROOMING_SIGNAL, "A message asks whether a child is alone or where their parents are", "isolation question detected");
+            return new Finding(Category.GROOMING_SIGNAL, "A message asks whether a child is alone or where their parents are", "isolation question detected", raw, cue);
         for (String cue : OFF_PLATFORM_CUES) if (containsUnnegatedPhrase(text, cue))
-            return new Finding(Category.GROOMING_SIGNAL, "A message tries to move the chat to a private app", "move-to-private-chat request detected");
+            return new Finding(Category.GROOMING_SIGNAL, "A message tries to move the chat to a private app", "move-to-private-chat request detected", raw, cue);
         for (String cue : SECRECY_CUES)
-            if (text.contains(cue)) return new Finding(Category.GROOMING_SIGNAL, "A message asks someone to hide a conversation from trusted adults", "secrecy pressure detected");
-        if (containsUnnegatedArabicCue(arabic, ARABIC_SECRECY_CUES)) {
+            if (text.contains(cue)) return new Finding(Category.GROOMING_SIGNAL, "A message asks someone to hide a conversation from trusted adults", "secrecy pressure detected", raw, cue);
+        String secrecyTerm = findUnnegatedArabicCue(arabic, ARABIC_SECRECY_CUES);
+        if (secrecyTerm != null) {
             return new Finding(Category.GROOMING_SIGNAL,
                     "A message asks someone to keep a conversation secret",
-                    "secrecy pressure detected");
+                    "secrecy pressure detected", raw, secrecyTerm);
         }
         for (String cue : PRESSURE_CUES) if (text.contains(cue)) {
             for (String second : PRESSURE_CUES)
                 if (!second.equals(cue) && text.contains(second))
-                    return new Finding(Category.GROOMING_SIGNAL, "A message combines requests for privacy or personal contact", "multiple pressure cues detected");
+                    return new Finding(Category.GROOMING_SIGNAL, "A message combines requests for privacy or personal contact", "multiple pressure cues detected", raw, cue, second);
         }
         UrlSafety.Result link = UrlSafety.inspectText(raw);
         if (link != null) {
-            return new Finding(link.kind == UrlSafety.Kind.ADULT ? Category.ADULT_WEBSITE : Category.WEB_THREAT, link.reason, link.excerpt);
+            return new Finding(link.kind == UrlSafety.Kind.ADULT ? Category.ADULT_WEBSITE : Category.WEB_THREAT, link.reason, link.excerpt, raw, urlTerm(raw));
         }
         return null;
+    }
+
+    private static String secretRequestTerm(String text, String arabic) {
+        Matcher m = SECRET_REQUEST.matcher(text);
+        if (m.find()) return m.group();
+        m = ACCOUNT_DETAIL_REQUEST.matcher(text);
+        if (m.find()) return m.group();
+        String cue = findUnnegatedArabicCue(arabic, ARABIC_SECRET_REQUESTS);
+        if (cue != null) return cue;
+        return findUnnegatedPhrase(text, ARABIZI_SECRET_REQUESTS);
+    }
+
+    private static String firstContained(String text, String... phrases) {
+        for (String phrase : phrases) if (text.contains(phrase)) return phrase;
+        return null;
+    }
+
+    private static String findUnnegatedPhrase(String text, String[] phrases) {
+        for (String phrase : phrases) if (containsUnnegatedPhrase(text, phrase)) return phrase;
+        return null;
+    }
+
+    private static String urlTerm(String raw) {
+        Matcher m = URL.matcher(raw);
+        return m.find() ? m.group() : null;
+    }
+
+    /** Maps matched terms back to the words as originally written, so typos and slang can be highlighted too. */
+    static java.util.List<String> flaggedWords(Finding finding) {
+        java.util.List<String> result = new java.util.ArrayList<>();
+        String lower = finding.message.toLowerCase(Locale.ROOT);
+        java.util.Set<String> terms = new java.util.LinkedHashSet<>(finding.terms);
+        // The alert is named after the first rule, but the parent should see every phrase that would trigger one.
+        String text = normalize(finding.message);
+        for (String[] cues : new String[][]{LOCATION_REQUEST_CUES, BODY_REQUEST_CUES, ACCOUNT_THEFT_CUES, GAME_HACK_CUES,
+                GIFT_LURE_CUES, ISOLATION_CUES, OFF_PLATFORM_CUES, SECRECY_CUES})
+            for (String cue : cues) if (containsUnnegatedPhrase(text, cue)) terms.add(cue);
+        for (String[] phrase : SCAM_PHRASES) if (containsUnnegatedPhrase(text, phrase[0])) terms.add(phrase[0]);
+        for (String term : terms) {
+            int at = lower.indexOf(term.toLowerCase(Locale.ROOT));
+            String shown = at >= 0 && at + term.length() <= finding.message.length()
+                    ? finding.message.substring(at, at + term.length()) : originalWords(finding.message, term);
+            if (!result.contains(shown)) result.add(shown);
+        }
+        return result;
+    }
+
+    private static String originalWords(String message, String term) {
+        java.util.List<int[]> words = new java.util.ArrayList<>();
+        Matcher word = Pattern.compile("\\S+").matcher(message);
+        while (word.find()) words.add(new int[]{word.start(), word.end()});
+        int size = wordCount(term);
+        for (int length = Math.max(1, size - 3); length <= size + 3; length++)
+            for (int i = 0; i + length <= words.size(); i++) {
+                String span = message.substring(words.get(i)[0], words.get(i + length - 1)[1]);
+                if (normalize(span).contains(term) || normalizeArabic(span).contains(normalizeArabic(term))) return span;
+            }
+        return term;
     }
 
     private static boolean passesLuhn(String digits) {
@@ -307,11 +393,6 @@ final class ScamDetector {
 
     private static boolean containsAny(String text, String... phrases) {
         for (String phrase : phrases) if (text.contains(phrase)) return true;
-        return false;
-    }
-
-    private static boolean containsUnnegatedPhrase(String text, String[] phrases) {
-        for (String phrase : phrases) if (containsUnnegatedPhrase(text, phrase)) return true;
         return false;
     }
 
@@ -368,16 +449,16 @@ final class ScamDetector {
         return normalized.toString();
     }
 
-    private static boolean containsUnnegatedArabicCue(String text, String[] cues) {
+    private static String findUnnegatedArabicCue(String text, String[] cues) {
         for (String cue : cues) {
             String normalizedCue = normalizeArabic(cue);
             int match = text.indexOf(normalizedCue);
             while (match >= 0) {
-                if (!hasArabicNegation(text, match)) return true;
+                if (!hasArabicNegation(text, match)) return cue;
                 match = text.indexOf(normalizedCue, match + normalizedCue.length());
             }
         }
-        return false;
+        return null;
     }
 
     private static boolean hasArabicNegation(String text, int cueStart) {

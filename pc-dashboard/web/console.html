@@ -60,12 +60,20 @@ let ov=null,thumbs={},formDirty=false;
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll("#tabs button,main section").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.t).classList.add("on")});
 async function thumb(id,img){if(thumbs[id]){img.src=thumbs[id];return}const r=await fetch(`/api/parent/events/${id}/snapshot`,{headers:H});if(r.ok){thumbs[id]=URL.createObjectURL(await r.blob());img.src=thumbs[id]}}
 $("lightbox").onclick=()=>$("lightbox").style.display="none";
+function marked(text,terms){const out=[];let pos=0;const low=text.toLowerCase(),hits=[];
+ for(const t of terms||[]){const k=t.toLowerCase();for(let i=low.indexOf(k);k&&i>=0;i=low.indexOf(k,i+k.length))hits.push([i,i+k.length])}
+ hits.sort((a,b)=>a[0]-b[0]);for(const [a,b] of hits){if(b<=pos)continue;const s=Math.max(a,pos);out.push(text.slice(pos,s));const m=el("mark","",text.slice(s,b));m.style.cssText="background:#ffd9d4;color:#a3261a;font-weight:700;border-radius:4px;padding:0 3px";out.push(m);pos=b}
+ out.push(text.slice(pos));return out}
+function quoteBox(e){const q=el("div","quote"+(!e.message&&/GROOM|SENSITIVE|ADULT/.test(e.category)?" bad":""));if(e.message){q.style.whiteSpace="pre-wrap";q.append(...marked(e.message,e.terms))}else q.textContent=e.excerpt||"(no detail)";
+ const w=el("div");w.append(q);if(e.message&&(e.terms||[]).length)w.append(el("p","small","Flagged words: "+e.terms.map(t=>"“"+t+"”").join(", ")));return w}
+function judgeRow(e){const d=el("div");d.style.marginTop="10px";d.append(el("span","small",e.verdict?"You said: ":"Was this flag right? "));
+ for(const [v,t] of [["correct","✓ Correct"],["wrong","✕ Wrong"]]){const b=el("button","act "+(e.verdict===v?(v==="wrong"?"bad":""):"alt"),t);b.style.marginLeft="8px";b.onclick=()=>api("POST",`/api/parent/events/${e.id}/verdict`,{verdict:v}).then(poll);d.append(b)}return d}
 function renderAlerts(){const box=$("alertList");box.replaceChildren();if(!ov.events.length){box.append(el("div","empty card","No alerts. When ScamGuard flags a message, website or picture on the child phone it appears here with a snapshot."));return}
 for(const e of ov.events){const c=el("div","card"),r=el("div","row");
  if(e.hasSnapshot){const i=el("img","thumb");i.alt="Snapshot of flagged content";thumb(e.id,i);i.onclick=()=>{$("lightbox").firstElementChild.src=i.src;$("lightbox").style.display="flex"};r.append(i)}
  const m=el("div","grow"),t=el("h3","",LAB[e.category]||e.category);const g=el("span","tag "+e.category,e.kind==="web"?"website":e.kind==="image"?"picture":"message");g.style.marginLeft="8px";t.append(g);
- m.append(t,el("p","",e.reason),el("div","quote"+(/GROOM|SENSITIVE|ADULT/.test(e.category)?" bad":""),e.excerpt||"(no detail)"),el("p","small",`${when(e.time)} · ${e.device}${e.source?" · "+e.source:""}${e.blurred?" · picture blurred on the phone before sending":""}`));
- r.append(m);if(!e.ack){const b=el("button","act alt","Mark as seen");b.onclick=()=>api("POST",`/api/parent/events/${e.id}/ack`,{}).then(poll);r.append(b)}c.append(r);box.append(c)}}
+ m.append(t,el("p","",e.reason),quoteBox(e),el("p","small",`${when(e.time)} · ${e.device}${e.source?" · "+e.source:""}${e.blurred?" · picture blurred on the phone before sending":""}`));
+ r.append(m);if(!e.ack){const b=el("button","act alt","Mark as seen");b.onclick=()=>api("POST",`/api/parent/events/${e.id}/ack`,{}).then(poll);r.append(b)}c.append(r);if(e.category!=="HELP_REQUEST")c.append(judgeRow(e));box.append(c)}}
 function decideRow(item,kind){const c=el("div","card");
  if(kind==="reply"){c.append(el("h3","","Draft reply to a flagged message"),el("span","tag "+item.category,LAB[item.category]||item.category),item.incoming?el("div","quote","They received: "+item.incoming):el("span"),el("div","quote","They want to send: "+item.draft))}
  else c.append(el("h3","",`Asks for ${item.minutes} more minutes`),item.note?el("div","quote",item.note):el("span"));

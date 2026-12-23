@@ -288,6 +288,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/parent/events/(\d+)/ack", path)
         if m:
             return self.send_json(200, {"ok": True}) if HUB.ack_event(int(m.group(1))) else self.deny(404)
+        m = re.fullmatch(r"/api/parent/events/(\d+)/verdict", path)
+        if m:
+            return self.send_json(200, {"ok": True}) if HUB.judge_event(int(m.group(1)), body.get("verdict")) else self.deny(404)
         m = re.fullmatch(r"/api/parent/(replies|time-requests)/(\d+)", path)
         if m:
             decision, note = body.get("decision"), body.get("note", "")

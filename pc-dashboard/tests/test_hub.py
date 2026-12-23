@@ -88,6 +88,24 @@ class HubApi(unittest.TestCase):
         _, junk = call(self.base, "POST", "/api/child/events", {"kind": "message", "category": "PII", "snapshot": base64.b64encode(b"notjpeg").decode()}, self.child)
         self.assertFalse(junk["hasSnapshot"])
 
+    def test_parent_sees_full_message_and_judges_the_flag(self):
+        msg = "FREE ROBUX pls send me ur password"
+        _, made = call(self.base, "POST", "/api/child/events", {"kind": "message", "category": "SCAM_SIGNAL", "reason": "r",
+                       "excerpt": "x", "message": msg, "terms": ["send me ur password", 7]}, self.child)
+        newest = lambda: call(self.base, "GET", "/api/parent/overview", None, self.parent)[1]["events"][0]
+        event = newest()
+        self.assertEqual((event["message"], event["terms"], event["verdict"]), (msg, ["send me ur password"], None))
+        path = f"/api/parent/events/{event['id']}/verdict"
+        self.assertEqual(call(self.base, "POST", path, {"verdict": "maybe"}, self.parent)[0], 404)
+        self.assertNotEqual(call(self.base, "POST", path, {"verdict": "wrong"}, self.child)[0], 200)
+        self.assertEqual(call(self.base, "POST", path, {"verdict": "wrong"}, self.parent)[0], 200)
+        self.assertEqual((newest()["verdict"], newest()["ack"]), ("wrong", True))
+
+    def test_detector_reports_the_original_flagged_words(self):
+        for text, words in (("hey whats ur password?", "whats ur password"), ("get FREE ROBUX here", "FREE ROBUX"), ("Don't tell your parents ok", "Don't tell your parents")):
+            found = detector.inspect_text(text)
+            self.assertEqual((found["message"], found["terms"]), (text, [words]))
+
     def test_reply_approval_state_machine(self):
         _, reply = call(self.base, "POST", "/api/child/replies", {"incoming": "send your password", "draft": "ok it is hunter2", "category": "SCAM_SIGNAL"}, self.child)
         self.assertEqual(reply["status"], "pending")

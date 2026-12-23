@@ -84,10 +84,11 @@ Honest limits of this prototype:
 
 - **Reply approval is a "reply check" step, not interception.** Android does not let a normal app read or hold back what is typed inside WhatsApp or other apps. The child pastes or shares the draft into ScamGuard; nothing is sent from other apps by ScamGuard. An unanswered request expires and counts as not approved.
 - **Screen-time limits are an overlay, not an OS lock.** The child can still stop the guard service or revoke overlay permission; strong enforcement needs Android Enterprise / device-owner or Family Link. The cover always offers "ask for more time" and an emergency-call button. Time is device-wide screen-on time counted while the service runs.
+- Text alerts send the full flagged message, unblurred, with the matched words, so the parent can judge the flag as Correct or Wrong. The answer is kept with the alert; it does not change the rules.
 - Snapshots of flagged text screens may contain other private text from that screen and go to the parent. The child sees this in the Parent link screen. Only adult/nudity images are blurred.
 - The hub is plain HTTP on loopback/LAN with bearer tokens; use `--lan` only on a network you trust. Data lives in memory and is lost when the hub stops.
 - Parent push notifications only fire while the parent app is open; there is no cloud push.
-- Web demo detection is an English-only Python port (`pc-dashboard/detector.py`); the Android rules also cover Arabic/Arabizi.
+- Web demo detection is an English-only Python port (`pc-dashboard/detector.py`).
 
 Tests: `sh app/src/test/run-scam-detector-tests.sh` (80 checks) and `python3 -I -m unittest discover -s pc-dashboard/tests`.
 
