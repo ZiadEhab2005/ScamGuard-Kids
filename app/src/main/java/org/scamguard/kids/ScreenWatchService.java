@@ -340,6 +340,8 @@ public final class ScreenWatchService extends Service {
         lastViewAt = now;
     }
 
+    private volatile long parentScreenUntil;
+
     private void analyze(Image image) {
         Bitmap bitmap = null;
         try {
@@ -358,8 +360,11 @@ public final class ScreenWatchService extends Service {
             rememberView(frame);
             final int frameWidth = frame.getWidth(), frameHeight = frame.getHeight();
             if (liveDisplay == null) PcLiveView.sendFrame(this, frame);
-            scheduleImageSafetyCheck(frame);
-            scheduleArabicRecognition(frame);
+            boolean inParentApp = SystemClock.elapsedRealtime() < parentScreenUntil;
+            if (!inParentApp) {
+                scheduleImageSafetyCheck(frame);
+                scheduleArabicRecognition(frame);
+            }
             Bitmap ocrInput = frame;
             float scale = 1f;
             if (frameWidth > OCR_MAX_WIDTH) {
@@ -373,6 +378,13 @@ public final class ScreenWatchService extends Service {
             refreshWordSettings();
             recognizer.process(InputImage.fromBitmap(input, 0))
                     .addOnSuccessListener(text -> {
+                        // The parent app lists flagged messages; never flag or blur its own alert screens.
+                        if (text.getText().contains("ScamGuard Parent")) {
+                            parentScreenUntil = SystemClock.elapsedRealtime() + 4000;
+                            if (wordBlur != null) wordBlur.dismiss();
+                            return;
+                        }
+                        parentScreenUntil = 0;
                         for (String message : MessageClusterer.cluster(text)) {
                             inspectRecognizedText(message, frame);
                         }
@@ -571,6 +583,7 @@ public final class ScreenWatchService extends Service {
     }
 
     private void reportScreenFinding(ScamDetector.Finding finding, Bitmap frame) {
+        if (SystemClock.elapsedRealtime() < parentScreenUntil) return;
         if (HubClient.mustBlur(finding.category)) { lastView = null; }
         if (finding.category == ScamDetector.Category.SENSITIVE_CONTENT)
             reportSensitiveContent(finding, ScreenBlur.createPreview(frame));

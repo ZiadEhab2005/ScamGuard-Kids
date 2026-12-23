@@ -8,6 +8,7 @@ Final-year project: an Android safety app for children, a parent companion app, 
 |---|---|
 | `app/` | Child app (`org.scamguard.kids`): on-device screen checking, warnings, blur, screen-time lock, Help |
 | `parent/` | Parent app (`org.scamguard.parent`): alerts with snapshots, live screen view, reply approvals, time and lock controls |
+| `demochat/` | Demo game-chat app (`org.scamguard.demochat`, "Blox Arena Chat") that posts random harmless and risky messages for demos |
 | `pc-dashboard/` | Python (stdlib only) hub, web console and demo stage; `tests/` has the hub unit tests |
 | `demo-site/` | Fake game chat used for demos |
 | `landing/` | Presentation landing page (`index.html`, works offline) |

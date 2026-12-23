@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 rootProject.name = "ScamGuardKids"
 include(":app")
 include(":parent")
+include(":demochat")
