@@ -285,6 +285,8 @@ public final class ScreenWatchService extends Service {
 
     private void markDirty(ScrollTracker.Motion motion) {
         int top = motion.top, bottom = motion.bottom;
+        // Another app or screen: read from its title down, so the parent app is recognised before anything is judged.
+        if (motion.kind == ScrollTracker.Kind.SCENE && top < captureHeight / 20 && bottom > captureHeight * 17 / 20) firstSlice = 0;
         if (motion.kind == ScrollTracker.Kind.SCROLL) {
             lastScrollAt = SystemClock.elapsedRealtime();
             if (dirtyBottom >= dirtyTop) { dirtyTop += motion.dy; dirtyBottom += motion.dy; }
@@ -503,14 +505,21 @@ public final class ScreenWatchService extends Service {
      */
     private void readWhole(Bitmap frame, long frameNs) {
         boolean overdue = fullOwedSince != 0 && SystemClock.elapsedRealtime() - fullOwedSince >= FULL_READ_MAX_WAIT_MS;
-        readSlice(frame, frameNs, 0, overdue, new java.util.LinkedHashSet<>());
+        java.util.Set<String> messages = firstSlice == 0 ? new java.util.LinkedHashSet<>() : unjudged;
+        unjudged = new java.util.LinkedHashSet<>();
+        titleRead = false;
+        readSlice(frame, frameNs, firstSlice, 0, overdue, messages);
     }
 
     /** Where the next whole read starts: an interrupted one is continued below the last slice that was read. */
-    private int firstSlice;
+    private volatile int firstSlice;
+    /** Messages from an interrupted read that has not seen the top of the screen yet; judged once it has. */
+    private java.util.Set<String> unjudged = new java.util.LinkedHashSet<>();
 
-    private void readSlice(Bitmap frame, long frameNs, int done, boolean overdue, java.util.Set<String> messages) {
-        final int slice = (firstSlice + done) % SLICES;
+    private boolean titleRead;
+
+    private void readSlice(Bitmap frame, long frameNs, int first, int done, boolean overdue, java.util.Set<String> messages) {
+        final int slice = (first + done) % SLICES;
         final int height = frame.getHeight(), step = height / SLICES;
         final int top = Math.max(0, slice * step - SLICE_OVERLAP / 2), bottom = Math.min(height, (slice + 1) * step + SLICE_OVERLAP / 2);
         Bitmap input = null;
@@ -526,18 +535,21 @@ public final class ScreenWatchService extends Service {
                         parentScreenUntil = SystemClock.elapsedRealtime() + 4000;
                         mainHandler.post(() -> { if (wordBlur != null) wordBlur.dismiss(); });
                         messages.clear();
+                        firstSlice = 0;
                         goOn = false;
                         fullOwedSince = 0;
                     } else {
-                        if (slice == 0) parentScreenUntil = 0;
-                        updateWordPatches(text, 1 / shrink(frame), top, slice * step, (slice + 1) * step, frameNs);
+                        if (slice == 0) { parentScreenUntil = 0; titleRead = true; }
+                        if (SystemClock.elapsedRealtime() >= parentScreenUntil) updateWordPatches(text, 1 / shrink(frame), top, slice * step, (slice + 1) * step, frameNs);
                         messages.addAll(MessageClusterer.cluster(text));
                         if (done + 1 == SLICES) fullOwedSince = 0;
                     }
                 }
                 if (part != frame) part.recycle();
-                if (goOn) { readSlice(frame, frameNs, done + 1, overdue, messages); return; }
-                firstSlice = done + 1 == SLICES ? 0 : (slice + 1) % SLICES;
+                if (goOn) { readSlice(frame, frameNs, first, done + 1, overdue, messages); return; }
+                boolean parentApp = SystemClock.elapsedRealtime() < parentScreenUntil;
+                firstSlice = done + 1 == SLICES || parentApp ? 0 : (slice + 1) % SLICES;
+                if (!titleRead && !parentApp) { unjudged = new java.util.LinkedHashSet<>(messages); messages.clear(); }
                 finishWhole(frame, messages);
             });
         } catch (RuntimeException closed) {
