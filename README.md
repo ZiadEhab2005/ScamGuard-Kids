@@ -70,7 +70,7 @@ ScamGuard Kids is designed for ages **5–17**, from when children typically sta
 
 Three pieces share one protocol (`pc-dashboard/`):
 
-- **Parent hub** (`pc-dashboard/server.py`, Python stdlib; alerts, pictures and sound stay in memory, pairings, rules and 7 days of places are kept in private files under `~/.cache`). Pairs devices with separate one-use codes, so a child token can never approve anything. Start it with `./run-demo.sh` (add `--lan` for a parent phone on Wi-Fi).
+- **Parent hub** (`pc-dashboard/server.py`, Python stdlib; alerts, pictures and sound stay in memory, pairings, rules and 7 days of places are kept in private files under `~/.cache`). Pairs devices with separate one-use codes, so a child token can never approve anything. Start it with `./run-demo.sh` (add `--also <address>` to accept phones on the PC's own hotspot, or `--lan` for every network).
 - **Parent Android app** (`parent/`, `org.scamguard.parent`, no ML). Pair, view alerts with snapshots, approve/deny flagged replies and extra-time requests, set the daily limit, bedtime, and lock now. **Places** shows the live position, the route of the last 24 hours, stops of the last 7 days, and lets the parent listen to the sound around the phone.
 - **Web console** (`/console/<token>`) is the same parent client in a browser, and **demo stage** (`/demo/<token>`) shows a simulated child phone next to it, so the whole flow can be presented without hardware. A real phone can pair at the same time.
 

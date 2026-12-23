@@ -358,10 +358,24 @@ class Handler(BaseHTTPRequestHandler):
         self.deny(404)
 
 
+def serve_also(address: str, port: int) -> None:
+    """The hotspot may be switched on after the hub, so keep trying until its address exists."""
+    while True:
+        try:
+            extra = ThreadingHTTPServer((address, port), Handler)
+        except OSError:
+            time.sleep(3)
+            continue
+        extra.daemon_threads = True
+        print(f"Phones on the hotspot can use http://{address}:{port}")
+        extra.serve_forever(poll_interval=0.25)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--lan", action="store_true", help="listen on all interfaces (for a parent phone on the same Wi-Fi)")
+    parser.add_argument("--also", metavar="ADDRESS", help="also listen on this one address, e.g. the PC's own hotspot; waits until it exists")
     parser.add_argument("--demo", action="store_true", help="enable the two-app demo stage and simulator endpoints")
     args = parser.parse_args()
     HUB.demo = args.demo
@@ -371,6 +385,8 @@ def main() -> None:
     PLACES.enable_persistence(str(state.with_name("scamguard-places.json")))
     server = ThreadingHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
     server.daemon_threads = True
+    if args.also and not args.lan:
+        threading.Thread(target=serve_also, args=(args.also, args.port), daemon=True).start()
     base = f"http://127.0.0.1:{args.port}"
     print("ScamGuard parent hub is ready" + (" (LAN mode: any device on this network can reach it)" if args.lan else " (this PC + USB debugging only)") + ".")
     print(f"Parent console : {base}/console/{HUB.console_token}")
