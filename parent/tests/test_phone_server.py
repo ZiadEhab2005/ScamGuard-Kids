@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the server inside a DEBUG build of the parent app, over USB. Nothing opens on the phone.
 Usage: ANDROID_SERIAL=... python3 parent/tests/test_phone_server.py"""
-import atexit, base64, hashlib, hmac, http.client, json, secrets, subprocess, threading, time, urllib.error, urllib.request
+import socket, atexit, base64, hashlib, hmac, http.client, json, secrets, subprocess, threading, time, urllib.error, urllib.request
 
 PKG, PORT = "org.scamguard.parent", 18777
 FOLDER = "/data/local/tmp/scamguard-check"
@@ -112,6 +112,13 @@ def upload():
 many = [threading.Thread(target=upload) for _ in range(4)]; [m.start() for m in many]
 ok(b"image/jpeg" in stream.read(300), "live stream"); [m.join() for m in many]
 ok(call("GET", "/api/status", headers=P)[1]["live"], "live status"); c.close()
+
+# several pictures on their way over one connection, as the child app sends them
+pipe = socket.create_connection(("127.0.0.1", PORT), timeout=8)
+one = f"POST /api/frame HTTP/1.1\r\nHost: x\r\nAuthorization: {C['Authorization']}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(JPEG)}\r\n\r\n".encode() + JPEG
+pipe.sendall(one * 6); answers = b""
+while answers.count(b" 204 ") < 6: answers += pipe.recv(4096) or b" 204 " * 9
+ok(answers.count(b" 204 ") == 6, "pictures share one connection"); pipe.close()
 
 # listening
 sound = lambda: call("POST", "/api/child/audio", raw=b"\x01\x02" * 100, headers=C)[1]["secondsLeft"]

@@ -6,7 +6,6 @@ import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.os.SystemClock;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
@@ -27,11 +26,8 @@ final class PcLiveView {
     private static final String HUB_URL_KEY = "hub_url";
     private static volatile String hubUrl = DEFAULT_HUB_URL;
     static final int MAX_WIDTH = 720;
-    private static final long FRAME_INTERVAL_MS = 20;
     private static final ExecutorService IO = Executors.newFixedThreadPool(4, r -> new Thread(() -> { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); r.run(); }, "ScamGuard-Upload"));
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final java.util.concurrent.Semaphore UPLOADING = new java.util.concurrent.Semaphore(4);
-    private static long lastFrameAt;
 
     private PcLiveView() { }
 
@@ -46,7 +42,7 @@ final class PcLiveView {
     private static String cleanUrl(String raw) {
         String url = raw.trim().replaceAll("/+$", "");
         if (!url.startsWith("http")) url = "http://" + url;
-        return url.matches("https?://[A-Za-z0-9.\\-]+(:\\d{2,5})?") ? url : null;
+        return url.matches("http://[A-Za-z0-9.\\-]+(:\\d{2,5})?") ? url : null;
     }
 
     static boolean isParentLinked(Context context) { return isPaired(context) && prefs(context).getBoolean("parent_linked", false); }
@@ -157,87 +153,29 @@ final class PcLiveView {
         });
     }
 
-    /** Cheap pre-check so the caller skips the bitmap copy when a frame would be dropped anyway. */
-    static boolean wantsFrame(Context context) {
-        return isSharing(context) && UPLOADING.availablePermits() > 0
-                && SystemClock.elapsedRealtime() - lastFrameAt >= FRAME_INTERVAL_MS;
-    }
+    static boolean wantsFrame(Context context) { return isSharing(context); }
 
     static void sendFrame(Context context, Bitmap frame) {
-        sendFrame(context, frame, false);
+        if (isSharing(context)) offer(context, frame, false);
     }
 
     /** Takes ownership of a preview bitmap so no extra full-size copy is needed. */
     static void sendOwnedFrame(Context context, Bitmap frame) {
-        sendFrame(context, frame, true);
+        if (isSharing(context)) offer(context, frame, true);
+        else frame.recycle();
     }
 
-    private static void sendFrame(Context context, Bitmap frame, boolean ownsFrame) {
-        if (!isSharing(context) || !UPLOADING.tryAcquire()) {
-            if (ownsFrame && !frame.isRecycled()) frame.recycle();
-            return;
-        }
-        long now = SystemClock.elapsedRealtime();
-        if (now - lastFrameAt < FRAME_INTERVAL_MS) {
-            UPLOADING.release();
-            if (ownsFrame && !frame.isRecycled()) frame.recycle();
-            return;
-        }
-        String token = prefs(context).getString(TOKEN, "");
-        if (token.isEmpty()) {
-            setSharing(context, false);
-            UPLOADING.release();
-            if (ownsFrame && !frame.isRecycled()) frame.recycle();
-            return;
-        }
-        lastFrameAt = now;
-        Bitmap scaled = null;
+    private static void offer(Context context, Bitmap frame, boolean ownsFrame) {
         try {
             int width = Math.min(frame.getWidth(), MAX_WIDTH);
             int height = Math.max(1, Math.round(frame.getHeight() * (width / (float) frame.getWidth())));
-            Bitmap resized = Bitmap.createScaledBitmap(frame, width, height, true);
-            scaled = resized == frame && !ownsFrame ? frame.copy(Bitmap.Config.ARGB_8888, false) : resized;
-            if (ownsFrame && scaled != frame && !frame.isRecycled()) frame.recycle();
+            Bitmap scaled = Bitmap.createScaledBitmap(frame, width, height, true);
+            if (scaled == frame && !ownsFrame) scaled = frame.copy(Bitmap.Config.ARGB_8888, false);
+            if (ownsFrame && scaled != frame) frame.recycle();
+            if (scaled != null) LiveSender.offer(context, scaled);
         } catch (RuntimeException ignored) {
             // A busy/low-memory phone skips this frame and continues checking locally.
         }
-        if (scaled == null) {
-            UPLOADING.release();
-            if (ownsFrame && !frame.isRecycled()) frame.recycle();
-            return;
-        }
-        Bitmap payload = scaled;
-        IO.execute(() -> {
-            HttpURLConnection connection = null;
-            try {
-                if (!isSharing(context) || !token.equals(prefs(context).getString(TOKEN, ""))) return;
-                long t0 = SystemClock.elapsedRealtime();
-                byte[] jpeg;
-                try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-                    if (!payload.compress(Bitmap.CompressFormat.JPEG, 65, bytes)) return;
-                    jpeg = bytes.toByteArray();
-                }
-                long t1 = SystemClock.elapsedRealtime();
-                connection = (HttpURLConnection) new URL(hubUrl + "/api/frame").openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(1_000);
-                connection.setReadTimeout(1_000);
-                connection.setDoOutput(true);
-                connection.setFixedLengthStreamingMode(jpeg.length);
-                connection.setRequestProperty("Content-Type", "image/jpeg");
-                connection.setRequestProperty("Authorization", "Bearer " + token);
-                try (OutputStream output = connection.getOutputStream()) { output.write(jpeg); }
-                int status = connection.getResponseCode();
-                if (status == 401 && token.equals(token(context))) setSharing(context, false);
-                android.util.Log.i("ScamGuardPerf", "live encode " + (t1 - t0) + " ms, upload " + (SystemClock.elapsedRealtime() - t1) + " ms");
-            } catch (Exception ignored) {
-                // Offline host: skip the frame. Never queue it for later delivery.
-            } finally {
-                if (connection != null) connection.disconnect();
-                payload.recycle();
-                UPLOADING.release();
-            }
-        });
     }
 
     static void sendHeartbeat(Context context) {

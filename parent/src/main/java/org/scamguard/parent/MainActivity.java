@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -51,12 +52,13 @@ public final class MainActivity extends Activity {
     private final View[] navPills = new View[TABS.length];
     private String tab = "alerts", lastSig = "";
     private JSONObject overview;
-    private int editedLimit = -1, frames, shownFps;
+    private int editedLimit = -1, frames, shownFps, chipColor = Ui.AMBER_SOFT;
     private boolean polling, livePaused, linking;
     private String linkCode = "";
     private long linkCodeUntil;
     private long lastFrameAt;
     private LiveStream live;
+    private FullScreen full, liveFull;
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -75,7 +77,7 @@ public final class MainActivity extends Activity {
             boolean fresh = SystemClock.elapsedRealtime() - lastFrameAt < 2_500;
             shownFps = frames; frames = 0;
             if (livePaused) setChip("PAUSED", Ui.MUTED, 0xFFE9EEED);
-            else if (fresh) setChip("● LIVE · " + shownFps + " fps", Ui.GREEN, 0xFFDDF5E7);
+            else if (fresh) setChip(shownFps > 2 ? "● LIVE · " + shownFps + " fps" : "● LIVE", Ui.GREEN, 0xFFDDF5E7);
             else { setChip("CONNECTING…", Ui.AMBER, Ui.AMBER_SOFT); }
             livePlaceholder.setVisibility(fresh && !livePaused ? View.GONE : (liveImage.getDrawable() == null ? View.VISIBLE : View.GONE));
             if (!fresh && !livePaused && liveImage.getDrawable() == null)
@@ -96,6 +98,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); startPolling(); updateLive(); if (places != null) places.setVisible(tab.equals("places")); }
     @Override protected void onPause() { super.onPause(); polling = false; main.removeCallbacks(poll); stopLive(); if (places != null) places.setVisible(false); }
+
+    @Override protected void onDestroy() { if (full != null) full.close(); super.onDestroy(); }
+
+    private void openFull(ImageView from, boolean isLive) {
+        if (full != null || !(from.getDrawable() instanceof BitmapDrawable)) return;
+        full = new FullScreen(this, ui, ((BitmapDrawable) from.getDrawable()).getBitmap(), isLive, () -> full = liveFull = null);
+        if (isLive) { liveFull = full; setChip(liveChip.getText().toString(), liveChip.getCurrentTextColor(), chipColor); }
+    }
 
     private void startPolling() { if (polling) return; polling = true; main.post(poll); }
     private boolean watching() {
@@ -244,6 +254,8 @@ public final class MainActivity extends Activity {
         frame.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
         liveImage = new ImageView(this);
         liveImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        liveImage.setContentDescription("Child's screen. Tap for full screen");
+        liveImage.setOnClickListener(v -> openFull(liveImage, true));
         frame.addView(liveImage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         livePlaceholder = ui.text("Waiting for the child's screen…", 15, 0xFFB7CCC9, false);
         livePlaceholder.setGravity(Gravity.CENTER);
@@ -257,19 +269,23 @@ public final class MainActivity extends Activity {
         liveToggle = ui.button("Pause", Ui.MINT, Ui.TEAL_DARK);
         liveToggle.setOnClickListener(v -> { livePaused = !livePaused; liveToggle.setText(livePaused ? "Resume" : "Pause"); updateLive(); });
         panel.addView(liveToggle, ui.wrap(10));
-        TextView hint = ui.text("Live from the child's phone. Adult content is covered on the child's screen first.", 12, Ui.MUTED, false);
+        TextView hint = ui.text("Tap the picture for full screen. Adult content is covered on the child's screen first.", 12, Ui.MUTED, false);
         hint.setGravity(Gravity.CENTER);
         panel.addView(hint, ui.wrap(6));
         return panel;
     }
 
-    private void setChip(String s, int fg, int bg) { liveChip.setText(s); liveChip.setTextColor(fg); liveChip.setBackground(ui.shape(bg, 20, 0)); }
+    private void setChip(String s, int fg, int bg) {
+        chipColor = bg;
+        for (TextView chip : new TextView[]{liveChip, liveFull == null ? null : liveFull.chip})
+            if (chip != null) { chip.setText(s); chip.setTextColor(fg); chip.setBackground(ui.shape(bg, 20, 0)); }
+    }
 
     private void updateLive() {
         main.removeCallbacks(liveTick);
         if (tab.equals("live") && !livePaused && polling) {
             if (live == null) live = new LiveStream(api, new LiveStream.Listener() {
-                @Override public void frame(Bitmap bitmap) { lastFrameAt = SystemClock.elapsedRealtime(); frames++; liveImage.setImageBitmap(bitmap); }
+                @Override public void frame(Bitmap bitmap) { lastFrameAt = SystemClock.elapsedRealtime(); frames++; liveImage.setImageBitmap(bitmap); if (liveFull != null) liveFull.show(bitmap); }
                 @Override public void expired() { }
             });
             live.start();
@@ -359,6 +375,11 @@ public final class MainActivity extends Activity {
                 image.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
                 card.addView(image, ui.wrap(10));
                 api.snapshot(e.optInt("id"), (Bitmap bitmap) -> { if (bitmap != null) image.setImageBitmap(bitmap); });
+                image.setContentDescription("Snapshot. Tap for full screen");
+                image.setOnClickListener(v -> openFull(image, false));
+                TextView tip = ui.text("Tap the picture for full screen", 12, Ui.MUTED, false);
+                tip.setGravity(Gravity.CENTER);
+                card.addView(tip, ui.wrap(4));
             }
             if (e.optBoolean("blurred")) card.addView(ui.text("The picture was blurred on the phone before sending.", 12, Ui.MUTED, false), ui.wrap(6));
             if (!category.equals("HELP_REQUEST")) verdictButtons(card, e);

@@ -1,4 +1,4 @@
-import base64, json, os, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import base64, json, os, socket, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -149,6 +149,11 @@ class HubApi(unittest.TestCase):
                 call(self.base, "POST", "/api/parent/policy", {"locked": True}, me)
                 self.assertTrue(call(there, "GET", "/api/child/sync", None, C)[1]["state"]["locked"])
                 urllib.request.urlopen(urllib.request.Request(there + "/api/frame", data=JPEG, headers={**C, "Content-Type": "image/jpeg"})).close()
+                host, port = there.split("//")[1].split(":")  # several pictures on their way over one connection, as the child app sends them
+                one = "".join(["POST /api/frame HTTP/1.1\r\nHost: x\r\n", *(f"{k}: {v}\r\n" for k, v in C.items()), f"Content-Type: image/jpeg\r\nContent-Length: {len(JPEG)}\r\n\r\n"]).encode() + JPEG
+                with socket.create_connection((host, int(port)), timeout=8) as pipe:
+                    pipe.sendall(one * 4); got = b""
+                    while got.count(b"HTTP/1.1 204") < 4: got += pipe.recv(4096) or self.fail(f"connection closed: {got!r}")
                 with urllib.request.urlopen(self.base + "/api/parent/stream/" + server.HUB.console_token) as r: self.assertIn(b"image/jpeg", r.read(60))
                 self.assertNotEqual(call(self.base, "GET", "/api/parent/overview", None, self.parent)[1]["events"][:1], [ev], "other parents keep their own view")
                 phone.kill(); phone.wait()
